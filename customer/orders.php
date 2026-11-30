@@ -1,0 +1,290 @@
+<?php
+error_reporting(E_ALL);
+ini_set('display_errors', 1);
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+require_once __DIR__ . '/../config/db.php';
+
+$db = getDB();
+$searchOrderNum = sanitize($_GET['order_number'] ?? '');
+
+$orders = [];
+$trackedOrder = null;
+$searched = false;
+
+if (!empty($searchOrderNum)) {
+    $searched = true;
+    $stmt = $db->prepare("SELECT * FROM orders WHERE order_number = ? OR id = ?");
+    $stmt->execute([$searchOrderNum, intval($searchOrderNum)]);
+    $trackedOrder = $stmt->fetch();
+}
+
+if (isset($_SESSION['user_id']) && !isAdminLoggedIn()) {
+    $stmt = $db->prepare("SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC");
+    $stmt->execute([$_SESSION['user_id']]);
+    $orders = $stmt->fetchAll();
+} elseif ($trackedOrder) {
+    $orders = [$trackedOrder];
+}
+
+if ($trackedOrder) {
+    $found = false;
+    foreach ($orders as $o) {
+        if ($o['id'] == $trackedOrder['id']) {
+            $found = true;
+            break;
+        }
+    }
+    if (!$found) {
+        array_unshift($orders, $trackedOrder);
+    }
+}
+
+function getOrderItems($orderId) {
+    $db = getDB();
+    $stmt = $db->prepare("SELECT * FROM order_items WHERE order_id = ?");
+    $stmt->execute([$orderId]);
+    return $stmt->fetchAll();
+}
+
+$selectedOrderId = 0;
+if ($trackedOrder) {
+    $selectedOrderId = $trackedOrder['id'];
+} elseif (!empty($orders)) {
+    $selectedOrderId = $orders[0]['id'];
+}
+
+require_once __DIR__ . '/includes/header.php';
+?>
+<?php
+    // Presentation-only helper: maps an order status to a pill style/label/icon
+    $statusMeta = function ($status) {
+        switch ($status) {
+            case 'delivered':  return ['st-delivered',  'Delivered',  'fa-circle-check'];
+            case 'shipped':    return ['st-shipped',    'Shipped',    'fa-truck-fast'];
+            case 'processing': return ['st-processing', 'Processing', 'fa-arrows-rotate'];
+            case 'cancelled':  return ['st-cancelled',  'Cancelled',  'fa-ban'];
+            default:           return ['st-pending',    'Pending',    'fa-clock'];
+        }
+    };
+?>
+<div class="container">
+
+    <div class="page-head">
+        <div>
+            <h1>Track your orders</h1>
+            <p>Pick an order to see its status and where your package is.</p>
+        </div>
+
+        <form method="GET" action="orders.php" class="toolbar" style="padding:0; flex: 1; max-width: 460px; min-width: 260px; flex-wrap: nowrap;">
+            <div class="field-search">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" name="order_number" value="<?= htmlspecialchars($searchOrderNum) ?>" placeholder="Order number (e.g. ORD-...)" class="input" aria-label="Order number">
+            </div>
+            <button type="submit" class="btn btn-dark">Track</button>
+            <?php if ($searched): ?>
+                <a href="orders.php" class="btn btn-ghost" title="Clear search" aria-label="Clear search"><i class="fa-solid fa-xmark"></i></a>
+            <?php endif; ?>
+        </form>
+    </div>
+
+    <?php if ($searched && !$trackedOrder): ?>
+        <div class="alert alert-danger" role="alert">
+            <i class="fa-solid fa-circle-exclamation"></i>
+            <span>No order found matching <strong>"<?= htmlspecialchars($searchOrderNum) ?>"</strong>. Please check your order number.</span>
+        </div>
+    <?php endif; ?>
+
+    <?php if (empty($orders)): ?>
+        <div class="card empty-state">
+            <div class="es-icon"><i class="fa-solid fa-receipt"></i></div>
+            <h3>No orders found</h3>
+            <p><?= isset($_SESSION['user_id']) ? "You haven't placed any orders yet." : "Log in to see your orders, or enter an order number above to track a package." ?></p>
+            <a href="index.php" class="btn btn-primary btn-lg"><i class="fa-solid fa-store"></i> Browse the catalog</a>
+        </div>
+    <?php else: ?>
+
+        <div class="order-layout">
+
+            <!-- Left: order list -->
+            <div>
+                <div class="label" style="margin-bottom:.6rem;">Your orders (<?= count($orders) ?>)</div>
+                <div class="order-list">
+                    <?php foreach ($orders as $order): ?>
+                        <?php
+                        $status = strtolower($order['status']);
+                        $isSelected = ($order['id'] == $selectedOrderId);
+                        [$stClass, $stLabel, $stIcon] = $statusMeta($status);
+                        ?>
+                        <div class="order-list-card <?= $isSelected ? 'active' : '' ?>" id="order-card-<?= $order['id'] ?>" onclick="selectOrder(<?= $order['id'] ?>)">
+                            <div class="ol-row">
+                                <span class="order-no"><?= htmlspecialchars($order['order_number']) ?></span>
+                                <span class="status-pill <?= $stClass ?>"><?= $stLabel ?></span>
+                            </div>
+                            <div class="ol-row ol-meta">
+                                <span><?= date('M d, Y', strtotime($order['created_at'])) ?></span>
+                                <b>₱<?= number_format($order['total_amount'], 2) ?></b>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <!-- Right: order details -->
+            <div>
+                <?php foreach ($orders as $order): ?>
+                    <?php
+                    $items = getOrderItems($order['id']);
+                    $status = strtolower($order['status']);
+
+                    $step1 = true;
+                    $step2 = in_array($status, ['processing', 'shipped', 'delivered']);
+                    $step3 = in_array($status, ['shipped', 'delivered']);
+                    $step4 = ($status === 'delivered');
+                    $isCancelled = ($status === 'cancelled');
+                    $isSelected = ($order['id'] == $selectedOrderId);
+                    [$stClass, $stLabel, $stIcon] = $statusMeta($status);
+                    $curStep = $step4 ? 4 : ($step3 ? 3 : ($step2 ? 2 : 1));
+                    ?>
+
+                    <div class="order-detail-pane card" id="order-pane-<?= $order['id'] ?>" style="display: <?= $isSelected ? 'block' : 'none' ?>;">
+
+                        <div class="od-head">
+                            <div>
+                                <span class="faint" style="font-size:.8rem;font-weight:600;">Order</span>
+                                <h3><?= htmlspecialchars($order['order_number']) ?></h3>
+                                <div class="faint" style="font-size:.86rem;">
+                                    Placed on <?= date('F j, Y \a\t g:i A', strtotime($order['created_at'])) ?>
+                                </div>
+                            </div>
+                            <div style="text-align:right;">
+                                <span class="faint" style="font-size:.8rem;font-weight:600; display:block; margin-bottom:.3rem;">Status</span>
+                                <span class="status-pill lg <?= $stClass ?>">
+                                    <i class="fa-solid <?= $stIcon ?> <?= $status === 'processing' ? 'fa-spin' : '' ?>"></i> <?= $stLabel ?>
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Status timeline -->
+                        <?php if (!$isCancelled): ?>
+                            <div class="timeline" role="list" aria-label="Order progress">
+                                <div class="tl-rail"></div>
+                                <div class="tl-fill" style="width: <?= $curStep === 4 ? '75%' : ($curStep === 3 ? '50%' : ($curStep === 2 ? '25%' : '0%')) ?>;"></div>
+
+                                <div class="tl-step <?= $step1 ? 'done' : '' ?> <?= $curStep === 1 ? 'now' : '' ?>" role="listitem">
+                                    <div class="tl-dot"><i class="fa-solid fa-file-invoice"></i></div>
+                                    <span>Placed</span>
+                                </div>
+                                <div class="tl-step <?= $step2 ? 'done' : '' ?> <?= $curStep === 2 ? 'now' : '' ?>" role="listitem">
+                                    <div class="tl-dot"><i class="fa-solid fa-box-open"></i></div>
+                                    <span>Processing</span>
+                                </div>
+                                <div class="tl-step <?= $step3 ? 'done' : '' ?> <?= $curStep === 3 ? 'now' : '' ?>" role="listitem">
+                                    <div class="tl-dot"><i class="fa-solid fa-truck-fast"></i></div>
+                                    <span>Shipped</span>
+                                </div>
+                                <div class="tl-step <?= $step4 ? 'done' : '' ?> <?= $curStep === 4 ? 'now' : '' ?>" role="listitem">
+                                    <div class="tl-dot"><i class="fa-solid fa-house-circle-check"></i></div>
+                                    <span>Delivered</span>
+                                </div>
+                            </div>
+                        <?php else: ?>
+                            <div class="alert alert-danger" role="status">
+                                <i class="fa-solid fa-ban"></i>
+                                <span>This order was cancelled.</span>
+                            </div>
+                        <?php endif; ?>
+
+                        <div class="od-grid">
+
+                            <!-- Items -->
+                            <div>
+                                <h4 style="font-size:1rem; margin-bottom:.7rem;"><i class="fa-solid fa-boxes-packing" style="color: var(--glow-deep);"></i> Ordered items (<?= count($items) ?>)</h4>
+                                <div class="subcard" style="padding-top:.4rem; padding-bottom:.4rem;">
+                                    <?php foreach ($items as $item): ?>
+                                        <div class="item-row">
+                                            <div style="display:flex; align-items:center; gap:.8rem; min-width:0;">
+                                                <div class="ir-icon"><i class="fa-solid fa-box"></i></div>
+                                                <div style="min-width:0;">
+                                                    <div style="font-weight:600; font-size:.93rem;"><?= htmlspecialchars($item['product_name']) ?></div>
+                                                    <div class="faint" style="font-size:.82rem;">Qty <?= $item['quantity'] ?> × ₱<?= number_format($item['price'], 2) ?></div>
+                                                </div>
+                                            </div>
+                                            <div style="font-weight:700; font-variant-numeric: tabular-nums;">₱<?= number_format($item['subtotal'], 2) ?></div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+
+                            <!-- Delivery & payment -->
+                            <div class="subcard" style="display:flex; flex-direction:column; justify-content:space-between;">
+                                <div>
+                                    <h4 style="font-size:1rem; margin-bottom:.8rem;"><i class="fa-solid fa-location-dot" style="color: var(--glow-deep);"></i> Delivery &amp; payment</h4>
+                                    <div class="kv"><b>Recipient:</b> <?= htmlspecialchars($order['customer_name']) ?></div>
+                                    <div class="kv"><b>Phone:</b> <?= htmlspecialchars($order['phone']) ?></div>
+                                    <div class="kv" style="margin-bottom:1rem;"><b>Address:</b> <?= htmlspecialchars($order['delivery_address']) ?></div>
+
+                                    <?php
+                                    $pMethodLower = strtolower($order['payment_method']);
+                                    $isGcashOrder = strpos($pMethodLower, 'gcash') !== false || strpos($pMethodLower, 'wallet') !== false;
+                                    $isCodOrder = strpos($pMethodLower, 'cod') !== false;
+                                    $payStatus = $order['payment_status'] ?? 'unpaid';
+                                    ?>
+                                    <div class="kv"><b>Payment method:</b> <?= htmlspecialchars($order['payment_method']) ?></div>
+
+                                    <?php if ($isGcashOrder): ?>
+                                        <div style="margin-bottom: 1rem;">
+                                            <?php if ($payStatus === 'paid'): ?>
+                                                <span class="status-pill st-delivered"><i class="fa-solid fa-circle-check"></i> GCash verified &amp; approved</span>
+                                            <?php elseif ($payStatus === 'rejected'): ?>
+                                                <span class="status-pill st-cancelled"><i class="fa-solid fa-circle-xmark"></i> Payment receipt rejected</span>
+                                            <?php else: ?>
+                                                <span class="status-pill st-pending"><i class="fa-solid fa-clock"></i> Awaiting admin verification</span>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endif; ?>
+                                </div>
+
+                                <div style="border-top: 1px dashed var(--line-strong); padding-top: .9rem; margin-top: .5rem;">
+                                    <div style="display:flex; justify-content:space-between; align-items:baseline; font-weight:700;">
+                                        <?php if ($isGcashOrder): ?>
+                                            <span><?= $payStatus === 'paid' ? 'Total paid' : 'Amount (pending)' ?></span>
+                                        <?php elseif ($isCodOrder && strtolower($order['status']) !== 'delivered'): ?>
+                                            <span>Due on delivery</span>
+                                        <?php else: ?>
+                                            <span>Total paid</span>
+                                        <?php endif; ?>
+                                        <span class="price" style="font-size:1.35rem;">₱<?= number_format($order['total_amount'], 2) ?></span>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+
+                    </div>
+                <?php endforeach; ?>
+            </div>
+
+        </div>
+
+    <?php endif; ?>
+
+</div>
+
+<script>
+function selectOrder(orderId) {
+    document.querySelectorAll('.order-list-card').forEach(card => card.classList.remove('active'));
+    document.querySelectorAll('.order-detail-pane').forEach(pane => pane.style.display = 'none');
+
+    const selectedCard = document.getElementById('order-card-' + orderId);
+    const selectedPane = document.getElementById('order-pane-' + orderId);
+
+    if (selectedCard) selectedCard.classList.add('active');
+    if (selectedPane) selectedPane.style.display = 'block';
+}
+</script>
+
+<?php require_once __DIR__ . '/includes/footer.php'; ?>

@@ -1,0 +1,206 @@
+<?php
+require_once __DIR__ . '/../config/db.php';
+
+if (!isAdminLoggedIn()) {
+    header("Location: login.php");
+    exit;
+}
+
+$db = getDB();
+$message = '';
+$error = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = $_POST['action'] ?? '';
+
+    if ($action === 'reply') {
+        $id = intval($_POST['id'] ?? 0);
+        $replyText = trim($_POST['admin_reply'] ?? '');
+
+        if ($id > 0 && !empty($replyText)) {
+            $stmt = $db->prepare("UPDATE contact_messages SET admin_reply = ?, is_read = 1, replied_at = NOW() WHERE id = ?");
+            $stmt->execute([$replyText, $id]);
+            
+            $userId = $_SESSION['user_id'] ?? $_SESSION['admin_id'] ?? null;
+            if (function_exists('logActivity') && $userId) {
+                logActivity($userId, 'MESSAGE_REPLIED', "Replied to customer message ID $id");
+            }
+
+            $message = 'Reply saved successfully!';
+        } else {
+            $error = 'Please enter a reply message.';
+        }
+    }
+
+    if ($action === 'delete') {
+        $id = intval($_POST['id'] ?? 0);
+        if ($id > 0) {
+            $stmt = $db->prepare("DELETE FROM contact_messages WHERE id = ?");
+            $stmt->execute([$id]);
+
+            $userId = $_SESSION['user_id'] ?? $_SESSION['admin_id'] ?? null;
+            if (function_exists('logActivity') && $userId) {
+                logActivity($userId, 'MESSAGE_DELETED', "Deleted message ID $id");
+            }
+
+            $message = 'Message deleted successfully!';
+        }
+    }
+}
+
+$messagesList = $db->query("SELECT * FROM contact_messages ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+
+require_once __DIR__ . '/includes/header.php';
+?>
+<div class="a-head">
+    <div>
+        <h1>Customer messages</h1>
+        <p>View and reply to inquiries sent through the Contact Us form.</p>
+    </div>
+</div>
+
+<?php if ($message): ?>
+    <div class="alert alert-success" role="status"><i class="fa-solid fa-circle-check"></i> <span><?= htmlspecialchars($message) ?></span></div>
+<?php endif; ?>
+
+<?php if ($error): ?>
+    <div class="alert alert-danger" role="alert"><i class="fa-solid fa-triangle-exclamation"></i> <span><?= htmlspecialchars($error) ?></span></div>
+<?php endif; ?>
+
+<div class="a-card flush">
+    <div class="a-table-wrap">
+        <table class="a-table custom-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Sender</th>
+                    <th>Subject &amp; message</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if (empty($messagesList)): ?>
+                    <tr><td colspan="6" class="empty-row">No customer messages found.</td></tr>
+                <?php else: ?>
+                    <?php foreach ($messagesList as $index => $m): ?>
+                        <tr>
+                            <td class="faint"><?= $m['id'] ?></td>
+                            <td>
+                                <span class="cell-strong"><?= htmlspecialchars($m['name']) ?></span>
+                                <span class="sub"><?= htmlspecialchars($m['email']) ?></span>
+                            </td>
+                            <td>
+                                <span class="cell-strong" style="display:block;"><?= htmlspecialchars($m['subject']) ?></span>
+                                <div class="clamp"><?= nl2br(htmlspecialchars($m['message'])) ?></div>
+                            </td>
+                            <td class="muted" style="white-space:nowrap;"><?= date('M d, Y h:i A', strtotime($m['created_at'])) ?></td>
+                            <td>
+                                <?php if (!empty($m['admin_reply'])): ?>
+                                    <span class="status-pill pill-ok"><i class="fa-solid fa-check-double"></i> Replied</span>
+                                <?php elseif ($m['is_read']): ?>
+                                    <span class="status-pill pill-mute">Read</span>
+                                <?php else: ?>
+                                    <span class="status-pill pill-info">New</span>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <div class="row-actions">
+                                    <button type="button" onclick='openViewModal(<?= json_encode($m, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)' class="btn btn-secondary btn-sm" title="View Full Message">
+                                        <i class="fa-solid fa-eye"></i> View
+                                    </button>
+                                    <button type="button" onclick='openReplyModal(<?= json_encode($m, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)' class="btn btn-primary btn-sm" title="Reply to Message">
+                                        <i class="fa-solid fa-reply"></i> Reply
+                                    </button>
+                                    <form method="POST" onsubmit="return confirm('Are you sure you want to delete this message?')">
+                                        <input type="hidden" name="action" value="delete">
+                                        <input type="hidden" name="id" value="<?= $m['id'] ?>">
+                                        <button type="submit" class="btn btn-danger btn-sm" title="Delete Message" aria-label="Delete message">
+                                            <i class="fa-solid fa-trash"></i>
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- View Modal -->
+<div id="viewModal" class="modal-overlay" style="display: none;">
+    <div class="modal-card wide">
+        <button type="button" onclick="closeViewModal()" class="modal-close" aria-label="Close">&times;</button>
+        <h3>Customer message</h3>
+        <div class="kv-list">
+            <div><strong>From:</strong> <span id="view_name"></span> (<span class="faint" id="view_email"></span>)</div>
+            <div><strong>Subject:</strong> <span id="view_subject"></span></div>
+            <div><strong>Date sent:</strong> <span class="faint" id="view_date"></span></div>
+            <div style="padding: .9rem 1rem; border-radius: var(--r-md); background: var(--surface-alt); border: 1px solid var(--line);">
+                <strong>Message:</strong>
+                <p id="view_msg"></p>
+            </div>
+            <div id="replyContainer" style="padding: .9rem 1rem; border-radius: var(--r-md); background: var(--ok-bg);">
+                <strong>Admin reply:</strong>
+                <p id="view_reply"></p>
+                <div class="faint" style="font-size:.8rem; margin-top:.4rem;">Replied on: <span id="view_replied_at"></span></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Reply Modal -->
+<div id="replyModal" class="modal-overlay" style="display: none;">
+    <div class="modal-card">
+        <button type="button" onclick="closeReplyModal()" class="modal-close" aria-label="Close">&times;</button>
+        <h3>Reply to message</h3>
+        <form method="POST">
+            <input type="hidden" name="action" value="reply">
+            <input type="hidden" name="id" id="reply_id">
+            <div class="muted" style="margin-bottom:.35rem;"><strong>To:</strong> <span id="reply_to"></span></div>
+            <div class="muted" style="margin-bottom:1rem;"><strong>Subject:</strong> <span id="reply_subj"></span></div>
+            <div class="field">
+                <label for="reply_text">Reply message</label>
+                <textarea name="admin_reply" id="reply_text" rows="5" required placeholder="Type your response here..." class="textarea"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block btn-lg">
+                <i class="fa-solid fa-paper-plane"></i> Send reply
+            </button>
+        </form>
+    </div>
+</div>
+
+<script>
+function openViewModal(m) {
+    document.getElementById('view_name').innerText = m.name;
+    document.getElementById('view_email').innerText = m.email;
+    document.getElementById('view_subject').innerText = m.subject;
+    document.getElementById('view_date').innerText = m.created_at;
+    document.getElementById('view_msg').innerText = m.message;
+
+    if (m.admin_reply) {
+        document.getElementById('replyContainer').style.display = 'block';
+        document.getElementById('view_reply').innerText = m.admin_reply;
+        document.getElementById('view_replied_at').innerText = m.replied_at || 'N/A';
+    } else {
+        document.getElementById('replyContainer').style.display = 'none';
+    }
+
+    document.getElementById('viewModal').style.display = 'flex';
+}
+function closeViewModal() { document.getElementById('viewModal').style.display = 'none'; }
+
+function openReplyModal(m) {
+    document.getElementById('reply_id').value = m.id;
+    document.getElementById('reply_to').innerText = m.name + ' (' + m.email + ')';
+    document.getElementById('reply_subj').innerText = m.subject;
+    document.getElementById('reply_text').value = m.admin_reply || '';
+    document.getElementById('replyModal').style.display = 'flex';
+}
+function closeReplyModal() { document.getElementById('replyModal').style.display = 'none'; }
+</script>
+
+<?php require_once __DIR__ . '/includes/footer.php'; ?>

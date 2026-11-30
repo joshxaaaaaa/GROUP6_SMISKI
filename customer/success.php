@@ -1,0 +1,70 @@
+<?php
+error_reporting(E_ALL);
+ini_set('display_errors', 1);
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+require_once __DIR__ . '/../config/db.php';
+
+$orderInfo = $_SESSION['latest_order'] ?? null;
+unset($_SESSION['latest_order']);
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Order placed - Project Smiski</title>
+    <script>
+        (function () { try { if (localStorage.getItem('smiski-theme') === 'glow') { document.documentElement.setAttribute('data-theme', 'glow'); } } catch (e) {} })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="../assets/css/smiski.css">
+</head>
+<body>
+
+<main class="success-wrap">
+    <div class="success-card">
+        <div class="success-badge"><i class="fa-solid fa-check"></i></div>
+
+        <h1 style="font-size: 1.8rem; margin-bottom: .5rem;">Order placed!</h1>
+        <p class="muted">Thank you for your purchase. Your order has been placed and is now being processed.</p>
+
+        <?php if ($orderInfo): ?>
+            <div class="receipt">
+                <div class="row">
+                    <span>Order number</span>
+                    <b style="font-family: ui-monospace, Menlo, monospace;"><?= htmlspecialchars($orderInfo['order_number']) ?></b>
+                </div>
+                <div class="row">
+                    <span>Payment method</span>
+                    <b><?= htmlspecialchars($orderInfo['payment_method']) ?></b>
+                </div>
+                <div class="row total">
+                    <?php
+                    $pMethod = strtolower($orderInfo['payment_method'] ?? '');
+                    $isGcash = strpos($pMethod, 'gcash') !== false || strpos($pMethod, 'wallet') !== false;
+                    $isCod = strpos($pMethod, 'cod') !== false;
+                    ?>
+                    <span><?= $isGcash ? 'Amount (Pending Verification)' : ($isCod ? 'Amount Due on Delivery' : 'Total Amount Paid') ?></span>
+                    <b class="price">₱<?= number_format($orderInfo['total_amount'], 2) ?></b>
+                </div>
+            </div>
+        <?php else: ?>
+            <div style="height: 1.5rem;"></div>
+        <?php endif; ?>
+
+        <div style="display: flex; flex-direction: column; gap: .65rem;">
+            <a href="orders.php" class="btn btn-primary btn-lg btn-block"><i class="fa-solid fa-truck-fast"></i> Track my order</a>
+            <a href="home.php" class="btn btn-secondary btn-block"><i class="fa-solid fa-house"></i> Back to the store</a>
+        </div>
+    </div>
+</main>
+
+</body>
+</html>
