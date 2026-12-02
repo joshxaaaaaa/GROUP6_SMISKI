@@ -1,7 +1,6 @@
 <?php
 require_once __DIR__ . '/../../config/db.php';
 
-// Make sure a logged-in customer's saved cart is loaded so the badge is accurate
 syncCustomerCart();
 
 $cartCount = 0;
@@ -11,7 +10,6 @@ if (isset($_SESSION['cart']) && is_array($_SESSION['cart'])) {
     }
 }
 
-// Kunin ang pangalan ng kasalukuyang PHP file para sa active state
 $current_page = basename($_SERVER['PHP_SELF']);
 ?>
 <!DOCTYPE html>
@@ -21,7 +19,6 @@ $current_page = basename($_SERVER['PHP_SELF']);
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Project Smiski</title>
     <script>
-        /* Apply the saved theme before first paint to avoid a light flash in Glow Mode */
         (function () {
             try {
                 if (localStorage.getItem('smiski-theme') === 'glow') {
@@ -35,101 +32,143 @@ $current_page = basename($_SERVER['PHP_SELF']);
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="../assets/css/smiski.css">
+    <link rel="stylesheet" href="../assets/css/form-feedback.css">
 </head>
 <body>
 
-<header class="site-nav">
+<?php
+$isAdminView = isAdminLoggedIn();
+$isSignedIn = isset($_SESSION['user_id']);
+$navAttrs = function (string $class, array $pages) use ($current_page) {
+    $on = in_array($current_page, $pages, true);
+    return 'class="' . $class . ($on ? ' active' : '') . '"' . ($on ? ' aria-current="page"' : '');
+};
+$accountPages = ['profile.php', 'change_password.php', 'orders.php', 'messages.php'];
+$accountActive = in_array($current_page, $accountPages, true);
+?>
+<header class="site-nav<?= $isAdminView ? ' is-admin' : '' ?>">
     <div class="site-nav-inner">
-        <a href="home.php" class="brand">
-            <img src="../assets/ecommerce-logo.png" alt="Project Smiski logo">
+        <a href="home.php" class="brand" aria-label="Project Smiski home">
+            <img src="../assets/ecommerce-logo.png" alt="">
             <span class="brand-word">Project Smiski</span>
         </a>
 
         <nav class="nav-links" aria-label="Main">
-            <a href="home.php" class="nav-link <?= ($current_page == 'home.php') ? 'active' : '' ?>"><i class="fa-solid fa-house"></i> Home</a>
-            <a href="index.php" class="nav-link <?= ($current_page == 'index.php') ? 'active' : '' ?>"><i class="fa-solid fa-store"></i> Products</a>
-            <a href="about.php" class="nav-link <?= ($current_page == 'about.php') ? 'active' : '' ?>"><i class="fa-solid fa-circle-info"></i> About Us</a>
-            <a href="orders.php" class="nav-link <?= ($current_page == 'orders.php') ? 'active' : '' ?>"><i class="fa-solid fa-receipt"></i> Track Orders</a>
-            <a href="messages.php" class="nav-link <?= ($current_page == 'messages.php') ? 'active' : '' ?>"><i class="fa-solid fa-comments"></i> My Messages</a>
-            <?php if (isAdminLoggedIn()): ?>
-                <button type="button" class="nav-link" disabled title="Contact form disabled for Admin Mode"><i class="fa-solid fa-envelope"></i> Contact Us</button>
+            <a href="home.php" <?= $navAttrs('nav-link', ['home.php']) ?>><i class="fa-solid fa-house" aria-hidden="true"></i> Home</a>
+            <a href="index.php" <?= $navAttrs('nav-link', ['index.php']) ?>><i class="fa-solid fa-store" aria-hidden="true"></i> Products</a>
+            <a href="about.php" <?= $navAttrs('nav-link', ['about.php']) ?>><i class="fa-solid fa-circle-info" aria-hidden="true"></i> About Us</a>
+            <?php if ($isAdminView): ?>
+                <button type="button" class="nav-link" disabled title="Contact form disabled for Admin Mode"><i class="fa-solid fa-envelope" aria-hidden="true"></i> Contact Us</button>
             <?php else: ?>
-                <button type="button" class="nav-link" onclick="openContactPane()"><i class="fa-solid fa-envelope"></i> Contact Us</button>
+                <button type="button" class="nav-link" onclick="openContactPane()"><i class="fa-solid fa-envelope" aria-hidden="true"></i> Contact Us</button>
             <?php endif; ?>
         </nav>
 
         <div class="nav-spacer"></div>
 
-        <form method="GET" action="index.php" class="nav-search" role="search">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="text" name="search" placeholder="Search figures" aria-label="Search products">
-        </form>
-
         <div class="nav-actions">
-            <button type="button" class="lamp-toggle" id="lampToggle" aria-pressed="false" title="Switch between day and Glow Mode">
-                <span class="lamp-label-off">Lights on</span><span class="lamp-label-on">Lights off</span>
-                <span class="lamp-track"><span class="lamp-knob"></span></span>
+            <button type="button" class="nav-theme" id="lampToggle" aria-pressed="false" aria-label="Glow Mode" title="Switch to Glow Mode">
+                <i class="fa-solid fa-sun nav-theme-day" aria-hidden="true"></i>
+                <i class="fa-solid fa-moon nav-theme-glow" aria-hidden="true"></i>
             </button>
 
-            <?php if (isAdminLoggedIn()): ?>
+            <?php if ($isAdminView): ?>
                 <a href="#" class="cart-btn-link is-off" title="Cart disabled for Admin Mode" tabindex="-1" aria-disabled="true">
-                    <i class="fa-solid fa-cart-shopping"></i>
-                    <span>Cart</span>
+                    <i class="fa-solid fa-cart-shopping" aria-hidden="true"></i>
+                    <span class="cart-label">Cart</span>
                     <span class="cart-badge">0</span>
                 </a>
             <?php else: ?>
-                <a href="cart.php" class="cart-btn-link <?= ($current_page == 'cart.php') ? 'active' : '' ?>">
-                    <i class="fa-solid fa-cart-shopping"></i>
-                    <span>Cart</span>
+                <a href="cart.php" <?= $navAttrs('cart-btn-link', ['cart.php']) ?> title="Cart">
+                    <i class="fa-solid fa-cart-shopping" aria-hidden="true"></i>
+                    <span class="cart-label">Cart</span>
                     <span class="cart-badge"><?= $cartCount ?></span>
                 </a>
             <?php endif; ?>
 
-            <?php if (isset($_SESSION['user_id'])): ?>
-                <span class="user-chip">
-                    <i class="fa-solid <?= isAdminLoggedIn() ? 'fa-user-shield' : 'fa-user' ?>"></i>
-                    <span><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                </span>
-                <?php if (isAdminLoggedIn()): ?>
-                    <a href="../admin/index.php" class="btn btn-warning btn-sm"><i class="fa-solid fa-gauge"></i> Admin Dashboard</a>
+            <div class="nav-account-wrap">
+                <button type="button" class="nav-account<?= $accountActive ? ' active' : '' ?>" id="navAccountToggle" aria-haspopup="true" aria-expanded="false" aria-controls="navAccountMenu">
+                    <i class="fa-solid <?= $isAdminView ? 'fa-user-shield' : 'fa-user' ?> nav-account-icon" aria-hidden="true"></i>
+                    <span class="nav-account-label">My Profile</span>
+                    <i class="fa-solid fa-chevron-down nav-account-caret" aria-hidden="true"></i>
+                </button>
+                <div class="nav-account-menu" id="navAccountMenu" hidden>
+                    <div class="nav-account-head">
+                        <?php if ($isSignedIn): ?>
+                            <strong><?= htmlspecialchars($_SESSION['user_name']) ?></strong>
+                            <span><?= $isAdminView ? 'Admin Mode' : 'Customer account' ?></span>
+                        <?php else: ?>
+                            <strong>Welcome!</strong>
+                            <span>Log in to track orders and view messages.</span>
+                        <?php endif; ?>
+                    </div>
+                    <nav class="nav-account-list" aria-label="My Profile">
+                        <?php if ($isAdminView): ?>
+                            <a href="../admin/index.php" class="nav-account-item"><i class="fa-solid fa-gauge" aria-hidden="true"></i> Admin Dashboard</a>
+                        <?php elseif ($isSignedIn): ?>
+                            <a href="profile.php" <?= $navAttrs('nav-account-item', ['profile.php', 'change_password.php']) ?>><i class="fa-solid fa-user-gear" aria-hidden="true"></i> Profile Settings</a>
+                        <?php endif; ?>
+                        <a href="orders.php" <?= $navAttrs('nav-account-item', ['orders.php']) ?>><i class="fa-solid fa-receipt" aria-hidden="true"></i> Track Orders</a>
+                        <a href="messages.php" <?= $navAttrs('nav-account-item', ['messages.php']) ?>><i class="fa-solid fa-comments" aria-hidden="true"></i> My Messages</a>
+                        <?php if ($isSignedIn): ?>
+                            <span class="nav-account-sep" aria-hidden="true"></span>
+                            <a href="logout.php" class="nav-account-item" onclick="closeNavAccount(false); return openLogoutConfirm(event)"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Logout</a>
+                        <?php else: ?>
+                            <span class="nav-account-sep" aria-hidden="true"></span>
+                            <a href="login.php" <?= $navAttrs('nav-account-item', ['login.php']) ?>><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Log In</a>
+                            <a href="register.php" <?= $navAttrs('nav-account-item', ['register.php']) ?>><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Sign Up</a>
+                        <?php endif; ?>
+                    </nav>
+                </div>
+            </div>
+
+            <?php if ($isSignedIn): ?>
+                <?php if ($isAdminView): ?>
+                    <a href="../admin/index.php" class="btn btn-warning btn-sm nav-admin" aria-label="Admin Dashboard" title="Admin Dashboard"><i class="fa-solid fa-gauge" aria-hidden="true"></i> <span class="btn-label">Admin Dashboard</span></a>
                 <?php endif; ?>
-                <a href="logout.php" class="btn btn-secondary btn-sm nav-auth" onclick="return openLogoutConfirm(event)"><i class="fa-solid fa-right-from-bracket"></i> Logout</a>
             <?php else: ?>
-                <a href="login.php" class="btn btn-ghost btn-sm nav-auth <?= ($current_page == 'login.php') ? 'active' : '' ?>">Log In</a>
-                <a href="register.php" class="btn btn-dark btn-sm nav-auth <?= ($current_page == 'register.php') ? 'active' : '' ?>">Sign Up</a>
+                <a href="login.php" <?= $navAttrs('btn btn-ghost btn-sm nav-auth nav-login', ['login.php']) ?>>Log In</a>
+                <a href="register.php" <?= $navAttrs('btn btn-dark btn-sm nav-auth nav-signup', ['register.php']) ?>>Sign Up</a>
             <?php endif; ?>
 
-            <button type="button" class="nav-burger" id="navBurger" aria-label="Open menu" aria-controls="navDrawer" aria-expanded="false"><i class="fa-solid fa-bars"></i></button>
+            <button type="button" class="nav-burger" id="navBurger" aria-label="Open menu" aria-controls="navDrawer" aria-expanded="false"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
         </div>
     </div>
 </header>
 
-<!-- Mobile drawer -->
 <div class="nav-scrim" id="navScrim"></div>
-<aside class="nav-drawer" id="navDrawer" aria-label="Menu">
+<aside class="nav-drawer" id="navDrawer" role="dialog" aria-modal="true" aria-label="Menu">
     <div class="drawer-head">
         <span class="brand"><img src="../assets/ecommerce-logo.png" alt=""> <span class="brand-word">Menu</span></span>
-        <button type="button" class="nav-burger" id="navClose" aria-label="Close menu" style="display:inline-flex;"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" class="nav-burger" id="navClose" aria-label="Close menu" style="display:inline-flex;"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
-    <form method="GET" action="index.php" class="drawer-search" role="search">
-        <i class="fa-solid fa-magnifying-glass"></i>
-        <input type="text" name="search" placeholder="Search figures" aria-label="Search products">
-    </form>
-    <a href="home.php" class="nav-link <?= ($current_page == 'home.php') ? 'active' : '' ?>"><i class="fa-solid fa-house"></i> Home</a>
-    <a href="index.php" class="nav-link <?= ($current_page == 'index.php') ? 'active' : '' ?>"><i class="fa-solid fa-store"></i> Products</a>
-    <a href="about.php" class="nav-link <?= ($current_page == 'about.php') ? 'active' : '' ?>"><i class="fa-solid fa-circle-info"></i> About Us</a>
-    <a href="orders.php" class="nav-link <?= ($current_page == 'orders.php') ? 'active' : '' ?>"><i class="fa-solid fa-receipt"></i> Track Orders</a>
-    <a href="messages.php" class="nav-link <?= ($current_page == 'messages.php') ? 'active' : '' ?>"><i class="fa-solid fa-comments"></i> My Messages</a>
-    <?php if (isAdminLoggedIn()): ?>
-        <button type="button" class="nav-link" disabled><i class="fa-solid fa-envelope"></i> Contact Us</button>
-    <?php else: ?>
-        <button type="button" class="nav-link" onclick="closeNavDrawer(); openContactPane();"><i class="fa-solid fa-envelope"></i> Contact Us</button>
-    <?php endif; ?>
+    <nav class="drawer-links" aria-label="Menu links">
+        <a href="home.php" <?= $navAttrs('nav-link', ['home.php']) ?>><i class="fa-solid fa-house" aria-hidden="true"></i> Home</a>
+        <a href="index.php" <?= $navAttrs('nav-link', ['index.php']) ?>><i class="fa-solid fa-store" aria-hidden="true"></i> Products</a>
+        <a href="about.php" <?= $navAttrs('nav-link', ['about.php']) ?>><i class="fa-solid fa-circle-info" aria-hidden="true"></i> About Us</a>
+        <?php if (isCustomerLoggedIn() && !$isAdminView): ?>
+            <a href="profile.php" <?= $navAttrs('nav-link', ['profile.php', 'change_password.php']) ?>><i class="fa-solid fa-user-gear" aria-hidden="true"></i> My Account</a>
+        <?php endif; ?>
+        <?php if ($isAdminView): ?>
+            <a href="../admin/index.php" class="nav-link"><i class="fa-solid fa-gauge" aria-hidden="true"></i> Admin Dashboard</a>
+            <button type="button" class="nav-link" disabled><i class="fa-solid fa-envelope" aria-hidden="true"></i> Contact Us</button>
+        <?php else: ?>
+            <button type="button" class="nav-link" onclick="closeNavDrawer(); openContactPane();"><i class="fa-solid fa-envelope" aria-hidden="true"></i> Contact Us</button>
+        <?php endif; ?>
+    </nav>
+
+    <div class="drawer-theme">
+        <span>Glow Mode</span>
+        <button type="button" class="nav-theme drawer-lamp" aria-pressed="false" aria-label="Glow Mode" title="Switch to Glow Mode">
+            <i class="fa-solid fa-sun nav-theme-day" aria-hidden="true"></i>
+            <i class="fa-solid fa-moon nav-theme-glow" aria-hidden="true"></i>
+        </button>
+    </div>
 
     <div class="drawer-foot">
-        <?php if (isset($_SESSION['user_id'])): ?>
-            <span class="user-chip" style="max-width:none;"><i class="fa-solid <?= isAdminLoggedIn() ? 'fa-user-shield' : 'fa-user' ?>"></i> <span><?= htmlspecialchars($_SESSION['user_name']) ?></span></span>
-            <a href="logout.php" class="btn btn-secondary btn-block" onclick="closeNavDrawer(); return openLogoutConfirm(event)"><i class="fa-solid fa-right-from-bracket"></i> Logout</a>
+        <?php if ($isSignedIn): ?>
+            <span class="user-chip" style="max-width:none;"><i class="fa-solid <?= $isAdminView ? 'fa-user-shield' : 'fa-user' ?>" aria-hidden="true"></i> <span><?= htmlspecialchars($_SESSION['user_name']) ?></span></span>
+            <a href="logout.php" class="btn btn-secondary btn-block" onclick="closeNavDrawer(); return openLogoutConfirm(event)"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Logout</a>
         <?php else: ?>
             <a href="login.php" class="btn btn-secondary btn-block">Log In</a>
             <a href="register.php" class="btn btn-primary btn-block">Sign Up</a>
@@ -137,8 +176,18 @@ $current_page = basename($_SERVER['PHP_SELF']);
     </div>
 </aside>
 
+<?php
+$globalFlashSuccess = getFlash('success');
+$globalFlashError = getFlash('error');
+if ($globalFlashSuccess !== '' || $globalFlashError !== ''):
+?>
+<div class="container" style="padding-top: 1.25rem;">
+    <?= alertBox('success', $globalFlashSuccess) ?>
+    <?= alertBox('error', $globalFlashError) ?>
+</div>
+<?php endif; ?>
+
 <?php if (isset($_SESSION['user_id'])): ?>
-<!-- Logout Confirmation Dialog -->
 <div class="modal-overlay" id="logoutConfirmModal" role="dialog" aria-modal="true" aria-labelledby="logoutConfirmTitle" onclick="if (event.target === this) closeLogoutConfirm()">
     <div class="modal-card" style="max-width: 400px; text-align: center;">
         <div class="es-icon" style="width:60px;height:60px;margin:0 auto 1rem;border-radius:50%;display:grid;place-items:center;background:var(--surface-tint);color:var(--glow-deep);font-size:1.4rem;border:1px solid var(--line);">
@@ -146,6 +195,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
         </div>
         <h3 id="logoutConfirmTitle" style="margin-bottom: 1.4rem;">Are you sure you want to log out?</h3>
         <form method="POST" action="logout.php" style="display: flex; gap: 0.75rem;">
+            <?= csrfField() ?>
             <input type="hidden" name="confirm_logout" value="1">
             <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeLogoutConfirm()">Cancel</button>
             <button type="submit" class="btn btn-primary" style="flex: 1;">Confirm</button>
@@ -164,10 +214,21 @@ $current_page = basename($_SERVER['PHP_SELF']);
     </div>
 </div>
 
+<script src="../assets/js/form-validation.js"></script>
 <script>
+window.CSRF_TOKEN = <?= json_encode(csrfToken()) ?>;
+
 function addToCart(productId, productName) {
-    fetch('cart.php?action=add&id=' + productId + '&ajax=1')
-        .then(res => res.json())
+    const id = parseInt(productId, 10);
+    if (!id || id < 1) {
+        showToast(productName, 'This operation cannot be completed. Please check your input.');
+        return;
+    }
+    fetch('cart.php?action=add&id=' + id + '&ajax=1&csrf_token=' + encodeURIComponent(window.CSRF_TOKEN), {
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+        credentials: 'same-origin'
+    })
+        .then(res => res.json().catch(() => ({ success: false, message: 'Something went wrong. Please try again later.' })))
         .then(data => {
             const badges = document.querySelectorAll('.cart-badge');
             if (typeof data.cartCount !== 'undefined') {
@@ -181,7 +242,7 @@ function addToCart(productId, productName) {
         })
         .catch(err => {
             console.error('Add to cart error:', err);
-            showToast(productName, 'Something went wrong. Please try again.');
+            showToast(productName, 'Something went wrong. Please check your connection and try again.');
         });
 }
 
@@ -214,7 +275,7 @@ function showToast(productName, errorMessage) {
 
 function openLogoutConfirm(e) {
     const modal = document.getElementById('logoutConfirmModal');
-    if (!modal) return true; // fall back to the logout confirmation page
+    if (!modal) return true;
     if (e) e.preventDefault();
     modal.classList.add('active');
     return false;
@@ -226,18 +287,60 @@ function closeLogoutConfirm() {
 }
 
 document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { closeLogoutConfirm(); closeNavDrawer(); }
+    if (e.key === 'Escape') { closeLogoutConfirm(); closeNavDrawer(); closeNavAccount(true); }
 });
 
-/* ---- Mobile drawer (presentation only) ---- */
+let navReturnFocus = null;
+function navDrawerFocusables() {
+    const d = document.getElementById('navDrawer');
+    if (!d) return [];
+    return Array.from(d.querySelectorAll('a[href], button:not([disabled]), input')).filter(function (el) { return el.offsetParent !== null; });
+}
 function openNavDrawer() {
+    closeNavAccount(false);
+    navReturnFocus = document.activeElement;
     document.body.classList.add('nav-open');
     const b = document.getElementById('navBurger'); if (b) b.setAttribute('aria-expanded', 'true');
+    const c = document.getElementById('navClose'); if (c) setTimeout(function () { c.focus(); }, 60);
 }
 function closeNavDrawer() {
+    if (!document.body.classList.contains('nav-open')) return;
     document.body.classList.remove('nav-open');
     const b = document.getElementById('navBurger'); if (b) b.setAttribute('aria-expanded', 'false');
+    if (navReturnFocus && navReturnFocus.offsetParent !== null) navReturnFocus.focus();
+    navReturnFocus = null;
 }
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Tab' || !document.body.classList.contains('nav-open')) return;
+    const items = navDrawerFocusables();
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (!document.getElementById('navDrawer').contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+
+function navAccountItems() {
+    const menu = document.getElementById('navAccountMenu');
+    return menu ? Array.from(menu.querySelectorAll('a[href]')) : [];
+}
+function openNavAccount(focusFirst) {
+    const menu = document.getElementById('navAccountMenu');
+    const toggle = document.getElementById('navAccountToggle');
+    if (!menu || !toggle) return;
+    menu.hidden = false;
+    toggle.setAttribute('aria-expanded', 'true');
+    if (focusFirst) { const items = navAccountItems(); if (items.length) items[0].focus(); }
+}
+function closeNavAccount(restoreFocus) {
+    const menu = document.getElementById('navAccountMenu');
+    const toggle = document.getElementById('navAccountToggle');
+    if (!menu || !toggle || menu.hidden) return;
+    menu.hidden = true;
+    toggle.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) toggle.focus();
+}
+
 (function () {
     const burger = document.getElementById('navBurger');
     const close = document.getElementById('navClose');
@@ -245,20 +348,65 @@ function closeNavDrawer() {
     if (burger) burger.addEventListener('click', openNavDrawer);
     if (close) close.addEventListener('click', closeNavDrawer);
     if (scrim) scrim.addEventListener('click', closeNavDrawer);
+
+    const toggle = document.getElementById('navAccountToggle');
+    const menu = document.getElementById('navAccountMenu');
+    const wrap = toggle ? toggle.closest('.nav-account-wrap') : null;
+    if (toggle && menu && wrap) {
+        toggle.addEventListener('click', function (e) {
+            if (menu.hidden) { openNavAccount(e.detail === 0); } else { closeNavAccount(false); }
+        });
+        toggle.addEventListener('keydown', function (e) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                openNavAccount(false);
+                const items = navAccountItems();
+                if (items.length) (e.key === 'ArrowDown' ? items[0] : items[items.length - 1]).focus();
+            }
+        });
+        menu.addEventListener('keydown', function (e) {
+            const items = navAccountItems();
+            const i = items.indexOf(document.activeElement);
+            if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+            else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+            else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+        });
+        wrap.addEventListener('focusout', function (e) {
+            if (e.relatedTarget && !wrap.contains(e.relatedTarget)) closeNavAccount(false);
+        });
+        document.addEventListener('click', function (e) {
+            if (!menu.hidden && !wrap.contains(e.target)) closeNavAccount(false);
+        });
+    }
+
+    if (window.matchMedia) {
+        const wide = window.matchMedia('(min-width: 1120px)');
+        const onWide = function () { if (wide.matches) closeNavDrawer(); };
+        if (wide.addEventListener) { wide.addEventListener('change', onWide); }
+        else if (wide.addListener) { wide.addListener(onWide); }
+    }
 })();
 
-/* ---- Lights Off / Glow Mode (presentation only) ---- */
 (function () {
-    const btn = document.getElementById('lampToggle');
-    if (!btn) return;
+    const buttons = document.querySelectorAll('#lampToggle, .drawer-lamp');
+    if (!buttons.length) return;
     const root = document.documentElement;
-    function sync() { btn.setAttribute('aria-pressed', root.getAttribute('data-theme') === 'glow' ? 'true' : 'false'); }
-    sync();
-    btn.addEventListener('click', function () {
+    function sync() {
         const glow = root.getAttribute('data-theme') === 'glow';
-        if (glow) { root.removeAttribute('data-theme'); } else { root.setAttribute('data-theme', 'glow'); }
-        try { localStorage.setItem('smiski-theme', glow ? 'day' : 'glow'); } catch (e) {}
-        sync();
+        buttons.forEach(function (b) {
+            b.setAttribute('aria-pressed', glow ? 'true' : 'false');
+            b.setAttribute('title', glow ? 'Switch to Day Mode' : 'Switch to Glow Mode');
+        });
+    }
+    sync();
+    buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const glow = root.getAttribute('data-theme') === 'glow';
+            if (glow) { root.removeAttribute('data-theme'); } else { root.setAttribute('data-theme', 'glow'); }
+            try { localStorage.setItem('smiski-theme', glow ? 'day' : 'glow'); } catch (e) {}
+            sync();
+        });
     });
 })();
 </script>

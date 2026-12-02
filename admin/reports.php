@@ -90,7 +90,6 @@ $catColors = ['#15803d', '#166534', '#22c55e', '#4ade80', '#86efac', '#0284c7', 
 require_once __DIR__ . '/includes/header.php';
 ?>
 <?php
-    // Presentation-only: order status -> pill class
     $orderPill = function ($status) {
         switch ($status) {
             case 'delivered':  return 'st-delivered';
@@ -108,7 +107,6 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<!-- Top KPI cards -->
 <div class="kpi-grid">
     <div class="kpi">
         <div class="kpi-top"><span>Total revenue</span><div class="kpi-icon"><i class="fa-solid fa-wallet"></i></div></div>
@@ -132,7 +130,6 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<!-- Charts row 1 -->
 <div class="a-grid cols-2 wide-left" style="margin-bottom:1.25rem;">
     <div class="a-card">
         <h3 class="a-title"><i class="fa-solid fa-chart-area"></i> Sales trend (last 30 days)</h3>
@@ -151,7 +148,6 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<!-- Products & categories -->
 <div class="a-grid cols-2" style="margin-bottom:1.25rem;">
     <div class="a-card">
         <h3 class="a-title"><i class="fa-solid fa-trophy"></i> Top selling products</h3>
@@ -200,7 +196,6 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<!-- Payments & customers -->
 <div class="a-grid cols-2" style="margin-bottom:1.25rem;">
     <div class="a-card">
         <h3 class="a-title"><i class="fa-solid fa-credit-card"></i> Payment methods</h3>
@@ -254,7 +249,6 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<!-- Recent orders & low stock -->
 <div class="a-grid cols-2" style="margin-bottom:1.25rem;">
     <div class="a-card flush">
         <div style="padding: 1.1rem 1.35rem .4rem;">
@@ -315,7 +309,6 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<!-- Quick summary -->
 <div class="a-card">
     <h3 class="a-title"><i class="fa-solid fa-clipboard-list"></i> Quick summary</h3>
     <div class="mini-stats">
@@ -328,10 +321,8 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<!-- Chart.js CDN -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
-    // Sales Trend Chart (Last 30 Days)
     const dailySalesData = <?= json_encode($dailySales) ?>;
     const salesCtx = document.getElementById('salesChart').getContext('2d');
     new Chart(salesCtx, {
@@ -372,7 +363,6 @@ require_once __DIR__ . '/includes/header.php';
         }
     });
 
-    // Order Status Doughnut Chart
     const statusCtx = document.getElementById('statusChart').getContext('2d');
     new Chart(statusCtx, {
         type: 'doughnut',
@@ -400,7 +390,6 @@ require_once __DIR__ . '/includes/header.php';
         }
     });
 
-    // Category Sales Pie/Doughnut Chart
     const categoryData = <?= json_encode($salesByCategory) ?>;
     const catColors = <?= json_encode($catColors) ?>;
     if (categoryData.length > 0) {

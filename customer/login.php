@@ -1,22 +1,29 @@
 <?php
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', 0);
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
 require_once __DIR__ . '/../config/db.php';
 
-$error = '';
+$error = getFlash('error');
 $prompt = $_SESSION['login_prompt'] ?? '';
 unset($_SESSION['login_prompt']);
+$errors = [];
+$old = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = sanitize($_POST['email'] ?? '');
-    $password = $_POST['password'] ?? '';
+    $v = new Validator($_POST);
+    $email = $v->email('email');
+    $password = $v->loginPassword('password');
+    $errors = $v->errors();
+    $old = ['email' => $email];
 
-    if (empty($email) || empty($password)) {
-        $error = 'Please fill in all fields.';
+    if (isLoginThrottled()) {
+        $error = msgLoginThrottled();
+        $errors = [];
+        http_response_code(429);
+    } elseif ($errors) {
+        $error = MSG_FORM_ERRORS;
+        http_response_code(422);
     } else {
         $db = getDB();
         $stmt = $db->prepare("SELECT * FROM users WHERE email = ? AND status = 'active'");
@@ -24,6 +31,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $user = $stmt->fetch();
 
         if ($user && password_verify($password, $user['password'])) {
+            regenerateSessionAfterLogin();
+            if (password_needs_rehash($user['password'], PASSWORD_DEFAULT)) {
+                $db->prepare("UPDATE users SET password = ? WHERE id = ?")->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
+            }
             $_SESSION['user_id'] = $user['id'];
             $_SESSION['user_name'] = $user['full_name'];
             $_SESSION['user_email'] = $user['email'];
@@ -38,17 +49,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 logActivity($user['id'], 'CUSTOMER_LOGIN', 'Customer logged in: ' . $user['email']);
 
-                // Restore the saved cart (and merge any items added before logging in)
                 unset($_SESSION['cart_synced_for']);
                 syncCustomerCart();
 
                 $redirect = $_SESSION['redirect_after_login'] ?? 'index.php';
+                if (!is_string($redirect) || !preg_match('/^[a-z_]+\.php$/', $redirect)) {
+                    $redirect = 'index.php';
+                }
                 unset($_SESSION['redirect_after_login']);
+                setFlash('success', 'Welcome back, ' . $user['full_name'] . '! You are now logged in.');
                 header("Location: $redirect");
                 exit;
             }
         } else {
-            $error = 'Invalid email or password.';
+            recordFailedLogin($email, 'customer');
+            $error = MSG_LOGIN_FAILED;
+            http_response_code(401);
         }
     }
 }
@@ -67,6 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="../assets/css/smiski.css">
+    <link rel="stylesheet" href="../assets/css/form-feedback.css">
 </head>
 <body>
 <button type="button" class="lamp-toggle auth-theme" id="lampToggle" aria-pressed="false" title="Switch between day and Glow Mode">
@@ -95,19 +112,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php endif; ?>
 
         <form method="POST" action="login.php">
+            <?= csrfField() ?>
             <div class="field">
                 <label for="email">Email address</label>
-                <input type="email" id="email" name="email" class="input" required placeholder="name@example.com" value="<?= htmlspecialchars($_POST['email'] ?? '') ?>">
+                <input type="email" id="email" name="email" class="input<?= invalidClass($errors, 'email') ?>"<?= invalidAttr($errors, 'email') ?> required maxlength="100" autocomplete="email" placeholder="name@example.com" value="<?= oldValue($old, 'email') ?>">
+                <?= fieldError($errors, 'email') ?>
             </div>
 
             <div class="field">
                 <label for="password">Password</label>
                 <div class="input-wrap">
-                    <input type="password" id="password" name="password" class="input" required placeholder="••••••••">
+                    <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required autocomplete="current-password" placeholder="••••••••">
                     <button type="button" class="input-eye" onclick="togglePassword('password', 'toggleIcon')" title="Show or hide password" aria-label="Show or hide password">
                         <i id="toggleIcon" class="fa-solid fa-eye"></i>
                     </button>
                 </div>
+                <?= fieldError($errors, 'password') ?>
             </div>
 
             <div style="display: flex; flex-direction: column; gap: .65rem; margin-top: 1.5rem;">
@@ -120,13 +140,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
 
             <div class="auth-links">
-                <a href="forgot_password.php"><i class="fa-solid fa-key"></i> Forgot password?</a>
                 <a href="../admin/login.php"><i class="fa-solid fa-user-shield"></i> Admin portal</a>
             </div>
         </form>
     </div>
 </main>
 
+<script src="../assets/js/form-validation.js"></script>
 <script>
 function togglePassword(inputId, iconId) {
     const input = document.getElementById(inputId);
@@ -139,7 +159,6 @@ function togglePassword(inputId, iconId) {
         icon.className = 'fa-solid fa-eye';
     }
 }
-/* Lights Off / Glow Mode (presentation only) */
 (function () {
     const btn = document.getElementById('lampToggle'); if (!btn) return;
     const root = document.documentElement;

@@ -1,28 +1,43 @@
 <?php
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
-
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
 
 $db = getDB();
-$searchOrderNum = sanitize($_GET['order_number'] ?? '');
+
+$rawOrderNum = $_GET['order_number'] ?? '';
+$searchOrderNum = is_string($rawOrderNum) ? trim($rawOrderNum) : '';
+$searchError = '';
+if (!is_string($rawOrderNum) || ($searchOrderNum !== '' && !preg_match('/^[A-Za-z0-9-]{1,50}$/', $searchOrderNum))) {
+    $searchError = 'Please enter a valid order number using letters, numbers and dashes only (e.g. ORD-20261125-1234).';
+    $searchOrderNum = '';
+}
 
 $orders = [];
 $trackedOrder = null;
 $searched = false;
+$isCustomer = isset($_SESSION['user_id']) && !isAdminLoggedIn();
 
 if (!empty($searchOrderNum)) {
     $searched = true;
-    $stmt = $db->prepare("SELECT * FROM orders WHERE order_number = ? OR id = ?");
-    $stmt->execute([$searchOrderNum, intval($searchOrderNum)]);
-    $trackedOrder = $stmt->fetch();
+    if ($isCustomer) {
+        $stmt = $db->prepare("SELECT * FROM orders WHERE customer_id = ? AND (order_number = ? OR id = ?)");
+        $stmt->execute([(int)$_SESSION['user_id'], $searchOrderNum, ctype_digit($searchOrderNum) ? (int)$searchOrderNum : 0]);
+        $trackedOrder = $stmt->fetch();
+    } elseif (isAdminLoggedIn()) {
+        $stmt = $db->prepare("SELECT * FROM orders WHERE order_number = ? OR id = ?");
+        $stmt->execute([$searchOrderNum, ctype_digit($searchOrderNum) ? (int)$searchOrderNum : 0]);
+        $trackedOrder = $stmt->fetch();
+    } else {
+        $_SESSION['redirect_after_login'] = 'orders.php';
+        $_SESSION['login_prompt'] = 'Please log in to track your orders.';
+        header("Location: login.php", true, 303);
+        exit;
+    }
 }
 
-if (isset($_SESSION['user_id']) && !isAdminLoggedIn()) {
+if ($isCustomer) {
     $stmt = $db->prepare("SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC");
     $stmt->execute([$_SESSION['user_id']]);
     $orders = $stmt->fetchAll();
@@ -60,7 +75,6 @@ if ($trackedOrder) {
 require_once __DIR__ . '/includes/header.php';
 ?>
 <?php
-    // Presentation-only helper: maps an order status to a pill style/label/icon
     $statusMeta = function ($status) {
         switch ($status) {
             case 'delivered':  return ['st-delivered',  'Delivered',  'fa-circle-check'];
@@ -82,7 +96,7 @@ require_once __DIR__ . '/includes/header.php';
         <form method="GET" action="orders.php" class="toolbar" style="padding:0; flex: 1; max-width: 460px; min-width: 260px; flex-wrap: nowrap;">
             <div class="field-search">
                 <i class="fa-solid fa-magnifying-glass"></i>
-                <input type="text" name="order_number" value="<?= htmlspecialchars($searchOrderNum) ?>" placeholder="Order number (e.g. ORD-...)" class="input" aria-label="Order number">
+                <input type="text" name="order_number" maxlength="50" pattern="[A-Za-z0-9\-]+" title="Letters, numbers and dashes only" value="<?= htmlspecialchars($searchOrderNum) ?>" placeholder="Order number (e.g. ORD-...)" class="input" aria-label="Order number">
             </div>
             <button type="submit" class="btn btn-dark">Track</button>
             <?php if ($searched): ?>
@@ -90,6 +104,8 @@ require_once __DIR__ . '/includes/header.php';
             <?php endif; ?>
         </form>
     </div>
+
+    <?= alertBox('error', $searchError) ?>
 
     <?php if ($searched && !$trackedOrder): ?>
         <div class="alert alert-danger" role="alert">
@@ -109,7 +125,6 @@ require_once __DIR__ . '/includes/header.php';
 
         <div class="order-layout">
 
-            <!-- Left: order list -->
             <div>
                 <div class="label" style="margin-bottom:.6rem;">Your orders (<?= count($orders) ?>)</div>
                 <div class="order-list">
@@ -133,7 +148,6 @@ require_once __DIR__ . '/includes/header.php';
                 </div>
             </div>
 
-            <!-- Right: order details -->
             <div>
                 <?php foreach ($orders as $order): ?>
                     <?php
@@ -168,7 +182,6 @@ require_once __DIR__ . '/includes/header.php';
                             </div>
                         </div>
 
-                        <!-- Status timeline -->
                         <?php if (!$isCancelled): ?>
                             <div class="timeline" role="list" aria-label="Order progress">
                                 <div class="tl-rail"></div>
@@ -200,7 +213,6 @@ require_once __DIR__ . '/includes/header.php';
 
                         <div class="od-grid">
 
-                            <!-- Items -->
                             <div>
                                 <h4 style="font-size:1rem; margin-bottom:.7rem;"><i class="fa-solid fa-boxes-packing" style="color: var(--glow-deep);"></i> Ordered items (<?= count($items) ?>)</h4>
                                 <div class="subcard" style="padding-top:.4rem; padding-bottom:.4rem;">
@@ -219,7 +231,6 @@ require_once __DIR__ . '/includes/header.php';
                                 </div>
                             </div>
 
-                            <!-- Delivery & payment -->
                             <div class="subcard" style="display:flex; flex-direction:column; justify-content:space-between;">
                                 <div>
                                     <h4 style="font-size:1rem; margin-bottom:.8rem;"><i class="fa-solid fa-location-dot" style="color: var(--glow-deep);"></i> Delivery &amp; payment</h4>

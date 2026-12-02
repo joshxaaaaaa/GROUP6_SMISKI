@@ -2,6 +2,27 @@
 require_once __DIR__ . '/../config/db.php';
 $db = getDB();
 
+$teamDir = __DIR__ . '/../assets/team/';
+$teamMembers = [];
+foreach ([
+    ['Anajoy Abila', 'Project Manager'],
+    ['Kisha Mae Opiña', 'UI/UX Developer / Frontend Developer'],
+    ['Joshua Abalo', 'Backend Developer'],
+    ['Jhayciel Santiago', 'Backend Developer'],
+    ['Arvelyn Jawili', 'QA Tester'],
+    ['Rhaine Cyrel Valera', 'Documentation'],
+] as [$memberName, $memberRole]) {
+    $fileBase = str_replace(' ', '_', $memberName);
+    $photo = null;
+    foreach (['jpg', 'jpeg', 'webp', 'png', 'gif', 'JPG', 'JPEG', 'WEBP', 'PNG', 'GIF'] as $ext) {
+        if (is_file($teamDir . $fileBase . '.' . $ext)) {
+            $photo = '../assets/team/' . rawurlencode($fileBase . '.' . $ext);
+            break;
+        }
+    }
+    $teamMembers[] = ['name' => $memberName, 'role' => $memberRole, 'photo' => $photo];
+}
+
 require_once __DIR__ . '/includes/header.php';
 ?>
 <div class="container narrow">
@@ -48,20 +69,21 @@ require_once __DIR__ . '/includes/header.php';
     </section>
 
     <section class="section" style="margin-bottom:0;">
-        <div class="section-head"><h2>Meet the founder</h2></div>
-        <div class="card split" style="padding: clamp(1.5rem, 4vw, 2.5rem); grid-template-columns: .8fr 1.2fr;">
-            <div class="owner-frame"><img src="../assets/owner.jpg" alt="Anajoy Niones Abila"></div>
-            <div class="prose">
-                <h3 style="font-size: 1.5rem;">Anajoy Niones Abila</h3>
-                <p class="faint" style="font-weight:600; margin-bottom:1rem;">Founder &amp; Chief Collector</p>
-                <p>"Project Smiski was born from a genuine passion for collecting and the simple happiness of spotting a tiny figure glowing softly in the dark. As an avid collector herself, Anajoy understands the thrill of the hunt and the joy of completing a set."</p>
-                <p>Her vision is to build a trusted, safe, and welcoming community where fellow enthusiasts can easily access 100% authentic figures without the worries of counterfeits or complicated sourcing.</p>
-                <div style="display:flex; gap:.5rem; flex-wrap:wrap; margin-bottom: 1rem;">
-                    <span class="tag"><i class="fa-solid fa-heart"></i> Favorite series: Smiski Toilet &amp; Museum</span>
-                    <span class="tag"><i class="fa-solid fa-shield-check"></i> Quality assurance lead</span>
-                </div>
-                <p style="font-style: italic;">"Spreading glow-in-the-dark happiness, one corner at a time."</p>
-            </div>
+        <div class="section-head"><h2>Meet our team</h2></div>
+        <div class="team-grid">
+            <?php foreach ($teamMembers as $member): ?>
+                <article class="card team-card">
+                    <div class="team-photo">
+                        <?php if ($member['photo']): ?>
+                            <img src="<?= htmlspecialchars($member['photo']) ?>" alt="<?= htmlspecialchars($member['name']) ?>" loading="lazy">
+                        <?php else: ?>
+                            <i class="fa-solid fa-user"></i>
+                        <?php endif; ?>
+                    </div>
+                    <h3><?= htmlspecialchars($member['name']) ?></h3>
+                    <p class="faint"><?= htmlspecialchars($member['role']) ?></p>
+                </article>
+            <?php endforeach; ?>
         </div>
     </section>
 </div>

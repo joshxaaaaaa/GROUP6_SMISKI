@@ -1,21 +1,14 @@
 <?php
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', 0);
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-// Ensure the path to db.php is correct
 require_once '../config/db.php';
 
 $db = getDB();
 
-// Check if user is logged in
 $isLoggedIn = !empty($_SESSION['user_id']) || !empty($_SESSION['user_email']);
 $userEmail = $_SESSION['user_email'] ?? '';
 
-// Flash messages set before a redirect (Post/Redirect/Get)
 $messageSuccess = $_SESSION['support_flash_success'] ?? '';
 $messageError = $_SESSION['support_flash_error'] ?? '';
 unset($_SESSION['support_flash_success'], $_SESSION['support_flash_error']);
@@ -23,43 +16,44 @@ $formSubject = '';
 $formMessage = '';
 $reopenForm = false;
 
+$msgErrors = [];
+$msgOld = [];
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'send_message') {
-    $formSubject = $_POST['subject'] ?? '';
-    $formMessage = $_POST['message'] ?? '';
-
     if (!$isLoggedIn) {
-        $messageError = 'You must be logged in to send a support inquiry.';
-    } else {
-        $name = trim($_POST['name'] ?? '');
-        $email = trim($_POST['email'] ?? '');
-        $subject = trim($formSubject);
-        $message = trim($formMessage);
+        abortRequest(401, 'Please log in to send a support inquiry.', 'login.php');
+    }
+    if (isAdminLoggedIn()) {
+        abortRequest(403, MSG_UNAUTHORIZED . ' Support inquiries can only be sent from customer accounts.', 'messages.php');
+    }
 
-        if (empty($name) || empty($email) || empty($subject) || empty($message)) {
-            $messageError = 'Please fill in all required fields.';
-            $reopenForm = true;
-        } elseif (!consumeFormToken('support_message', $_POST['form_token'] ?? '')) {
-            // The same form was submitted again (page refresh / double click): do not create another ticket
-            $_SESSION['support_flash_error'] = 'This message was already submitted. Your ticket is listed below.';
-            header("Location: messages.php");
+    [$values, $msgErrors] = validateSupportMessage($_POST, $userEmail);
+    $msgOld = $values;
+    $formSubject = $values['subject'];
+    $formMessage = $values['message'];
+
+    if ($msgErrors) {
+        $messageError = 'Your message was not sent. ' . MSG_FORM_ERRORS;
+        $reopenForm = true;
+        http_response_code(422);
+    } elseif (isMessageRateLimited($values['email'])) {
+        $messageError = MSG_RATE_LIMITED;
+        $reopenForm = true;
+        http_response_code(429);
+    } elseif (!consumeFormToken('support_message', $_POST['form_token'] ?? '')) {
+        $_SESSION['support_flash_error'] = MSG_DUPLICATE . ' Your ticket is listed below.';
+        header("Location: messages.php", true, 303);
+        exit;
+    } else {
+        try {
+            saveSupportMessage($values);
+            $_SESSION['support_flash_success'] = 'Your message has been sent successfully! Our support team will reply here.';
+            header("Location: messages.php", true, 303);
             exit;
-        } else {
-            try {
-                $stmt = $db->prepare("INSERT INTO contact_messages (name, email, subject, message) VALUES (?, ?, ?, ?)");
-                $result = $stmt->execute([$name, $email, $subject, $message]);
-                
-                if ($result) {
-                    $_SESSION['support_flash_success'] = 'Your message has been sent successfully!';
-                    // Redirect so refreshing the page does not resubmit the form
-                    header("Location: messages.php");
-                    exit;
-                }
-                $messageError = 'Failed to send your message. Please try again.';
-                $reopenForm = true;
-            } catch (PDOException $e) {
-                $messageError = 'Database Error: ' . $e->getMessage();
-                $reopenForm = true;
-            }
+        } catch (Exception $e) {
+            $messageError = 'Your message was not sent. ' . safeErrorMessage($e, 'Support message save failed');
+            $reopenForm = true;
+            http_response_code(500);
         }
     }
 }
@@ -99,7 +93,6 @@ if (file_exists('includes/header.php')) {
         <?php endif; ?>
     </div>
 
-    <!-- Success / Error Alerts -->
     <?php if ($messageSuccess): ?>
         <div class="alert alert-success" role="status">
             <i class="fa-solid fa-circle-check"></i>
@@ -114,7 +107,6 @@ if (file_exists('includes/header.php')) {
         </div>
     <?php endif; ?>
 
-    <!-- Main Content Sections -->
     <?php if (!$isLoggedIn): ?>
         <div class="card empty-state">
             <div class="es-icon"><i class="fa-solid fa-lock"></i></div>
@@ -151,7 +143,6 @@ if (file_exists('includes/header.php')) {
                     </div>
 
                     <div class="chat">
-                        <!-- Customer message -->
                         <div class="bubble-row me">
                             <div class="avatar"><i class="fa-solid fa-user"></i></div>
                             <div>
@@ -161,7 +152,6 @@ if (file_exists('includes/header.php')) {
                         </div>
 
                         <?php if ($hasReply): ?>
-                            <!-- Support reply -->
                             <div class="bubble-row staff">
                                 <div class="avatar"><i class="fa-solid fa-headset"></i></div>
                                 <div>
@@ -179,18 +169,19 @@ if (file_exists('includes/header.php')) {
     <?php endif; ?>
 </div>
 
-<!-- Modal Popup for New Inquiry -->
 <?php if ($isLoggedIn): ?>
 <div id="contactPane" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="contactPaneTitle">
     <div class="modal-card" style="max-width: 540px;">
         <button type="button" onclick="closeContactPane()" class="modal-close" aria-label="Close">&times;</button>
         <h3 id="contactPaneTitle" style="margin-bottom: 1.25rem;">Send a support inquiry</h3>
-        <form method="POST" action="messages.php" onsubmit="const b = this.querySelector('button[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Sending...'; }">
+        <form method="POST" action="messages.php">
+            <?= csrfField() ?>
             <input type="hidden" name="action" value="send_message">
             <input type="hidden" name="form_token" value="<?= htmlspecialchars($supportFormToken) ?>">
             <div class="field">
                 <label for="msgName">Name</label>
-                <input type="text" id="msgName" name="name" required value="<?= htmlspecialchars($_SESSION['user_name'] ?? '') ?>" class="input">
+                <input type="text" id="msgName" name="name" required minlength="2" maxlength="100" value="<?= oldValue($msgOld, 'name', $_SESSION['user_name'] ?? '') ?>" class="input<?= invalidClass($msgErrors, 'name') ?>"<?= invalidAttr($msgErrors, 'name') ?>>
+                <?= fieldError($msgErrors, 'name') ?>
             </div>
             <div class="field">
                 <label for="msgEmail">Email</label>
@@ -198,11 +189,13 @@ if (file_exists('includes/header.php')) {
             </div>
             <div class="field">
                 <label for="msgSubject">Subject</label>
-                <input type="text" id="msgSubject" name="subject" required value="<?= htmlspecialchars($formSubject) ?>" class="input">
+                <input type="text" id="msgSubject" name="subject" required minlength="3" maxlength="200" value="<?= htmlspecialchars($formSubject) ?>" class="input<?= invalidClass($msgErrors, 'subject') ?>"<?= invalidAttr($msgErrors, 'subject') ?>>
+                <?= fieldError($msgErrors, 'subject') ?>
             </div>
             <div class="field">
                 <label for="msgBody">Message</label>
-                <textarea id="msgBody" name="message" rows="4" required class="textarea"><?= htmlspecialchars($formMessage) ?></textarea>
+                <textarea id="msgBody" name="message" rows="4" required minlength="10" maxlength="2000" data-counter class="textarea<?= invalidClass($msgErrors, 'message') ?>"<?= invalidAttr($msgErrors, 'message') ?>><?= htmlspecialchars($formMessage) ?></textarea>
+                <?= fieldError($msgErrors, 'message') ?>
             </div>
             <div style="display: flex; gap: .65rem; justify-content: flex-end;">
                 <button type="button" onclick="closeContactPane()" class="btn btn-secondary">Cancel</button>

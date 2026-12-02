@@ -6,28 +6,39 @@
             Send us a message and our support team will respond shortly.
         </p>
 
-        <form action="index.php" method="POST" onsubmit="const b = this.querySelector('button[type=submit]'); if (b) { b.disabled = true; b.innerHTML = 'Sending...'; }">
+        <?php
+        $contactState = $contactFormState ?? ['errors' => [], 'old' => []];
+        $cErr = $contactState['errors'];
+        $cOld = $contactState['old'];
+        $contactEmailLocked = isCustomerLoggedIn() && !isAdminLoggedIn();
+        ?>
+        <form action="index.php" method="POST" id="contactForm">
+            <?= csrfField() ?>
             <input type="hidden" name="action" value="submit_contact">
             <input type="hidden" name="form_token" value="<?= htmlspecialchars(generateFormToken('contact_form')) ?>">
 
             <div class="field">
-                <label for="contactName">Name</label>
-                <input type="text" id="contactName" name="name" required value="<?= htmlspecialchars($_SESSION['user_name'] ?? '') ?>" class="input" placeholder="Your name">
+                <label for="contact_name">Name</label>
+                <input type="text" id="contact_name" name="name" required minlength="2" maxlength="100" class="input<?= invalidClass($cErr, 'name') ?>"<?= invalidAttr($cErr, 'name') ?> value="<?= oldValue($cOld, 'name', $_SESSION['user_name'] ?? '') ?>" placeholder="Your name">
+                <?= fieldError($cErr, 'name') ?>
             </div>
 
             <div class="field">
-                <label for="contactEmail">Email</label>
-                <input type="email" id="contactEmail" name="email" required value="<?= htmlspecialchars($_SESSION['user_email'] ?? '') ?>" class="input" placeholder="name@example.com">
+                <label for="contact_email">Email</label>
+                <input type="email" id="contact_email" name="email" required maxlength="100" <?= $contactEmailLocked ? 'readonly title="Messages are sent from your account email"' : '' ?> class="input<?= invalidClass($cErr, 'email') ?>"<?= invalidAttr($cErr, 'email') ?> value="<?= $contactEmailLocked ? htmlspecialchars($_SESSION['user_email'] ?? '') : oldValue($cOld, 'email', $_SESSION['user_email'] ?? '') ?>" placeholder="name@example.com">
+                <?= fieldError($cErr, 'email') ?>
             </div>
 
             <div class="field">
-                <label for="contactSubject">Subject</label>
-                <input type="text" id="contactSubject" name="subject" required placeholder="What is this about?" class="input">
+                <label for="contact_subject">Subject</label>
+                <input type="text" id="contact_subject" name="subject" required minlength="3" maxlength="200" placeholder="What is this about?" class="input<?= invalidClass($cErr, 'subject') ?>"<?= invalidAttr($cErr, 'subject') ?> value="<?= oldValue($cOld, 'subject') ?>">
+                <?= fieldError($cErr, 'subject') ?>
             </div>
 
             <div class="field">
-                <label for="contactMessage">Message</label>
-                <textarea id="contactMessage" name="message" rows="4" required placeholder="Type your message here..." class="textarea"></textarea>
+                <label for="contact_message">Message</label>
+                <textarea id="contact_message" name="message" rows="4" required minlength="10" maxlength="2000" data-counter placeholder="Type your message here..." class="textarea<?= invalidClass($cErr, 'message') ?>"<?= invalidAttr($cErr, 'message') ?>><?= oldValue($cOld, 'message') ?></textarea>
+                <?= fieldError($cErr, 'message') ?>
             </div>
 
             <button type="submit" class="btn btn-primary btn-block btn-lg">
@@ -55,6 +66,9 @@ function openContactPane() {
 function closeContactPane() {
     document.getElementById('contactModal').classList.remove('active');
 }
+<?php if (!empty($cErr)): ?>
+document.addEventListener('DOMContentLoaded', openContactPane);
+<?php endif; ?>
 </script>
 </body>
 </html>

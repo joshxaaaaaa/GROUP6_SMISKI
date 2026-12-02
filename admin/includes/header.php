@@ -17,6 +17,8 @@ if (!isAdminLoggedIn() && basename($_SERVER['PHP_SELF']) !== 'login.php') {
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="../assets/css/admin.css">
+    <link rel="stylesheet" href="../assets/css/form-feedback.css">
+    <script src="../assets/js/form-validation.js" defer></script>
 </head>
 <body>
 
@@ -49,6 +51,12 @@ if (!isAdminLoggedIn() && basename($_SERVER['PHP_SELF']) !== 'login.php') {
             <a href="orders.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'orders.php' ? 'active' : '' ?>">
                 <i class="fa-solid fa-receipt"></i> <span>Orders</span>
             </a>
+            <a href="reviews.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'reviews.php' ? 'active' : '' ?>">
+                <i class="fa-solid fa-star-half-stroke"></i> <span>Product Reviews</span>
+            </a>
+            <a href="discounts.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'discounts.php' ? 'active' : '' ?>">
+                <i class="fa-solid fa-tags"></i> <span>Discounts</span>
+            </a>
 
             <div class="nav-section-title" style="margin-top: 1.4rem;">Monitoring</div>
 
@@ -80,12 +88,12 @@ if (!isAdminLoggedIn() && basename($_SERVER['PHP_SELF']) !== 'login.php') {
         </div>
     </aside>
 
-    <!-- Logout Confirmation Dialog -->
     <div class="logout-confirm-overlay" id="logoutConfirmModal" role="dialog" aria-modal="true" aria-labelledby="logoutConfirmTitle" onclick="if (event.target === this) closeLogoutConfirm()">
         <div class="logout-confirm-card">
             <i class="fa-solid fa-right-from-bracket" style="font-size: 1.8rem; color: var(--glow-deep); margin-bottom: 0.85rem;"></i>
             <h3 id="logoutConfirmTitle">Are you sure you want to log out?</h3>
             <form method="POST" action="logout.php" class="logout-confirm-actions">
+                <?= csrfField() ?>
                 <input type="hidden" name="confirm_logout" value="1">
                 <button type="button" class="logout-confirm-cancel" onclick="closeLogoutConfirm()">Cancel</button>
                 <button type="submit" class="logout-confirm-ok">Confirm</button>
@@ -127,6 +135,8 @@ if (!isAdminLoggedIn() && basename($_SERVER['PHP_SELF']) !== 'login.php') {
                             case 'orders.php': echo '<i class="fa-solid fa-receipt"></i> Orders'; break;
                             case 'audit.php': echo '<i class="fa-solid fa-list-check"></i> Audit Logs'; break;
                             case 'messages.php': echo '<i class="fa-solid fa-comments"></i> Customer Inquiries'; break;
+                            case 'reviews.php': echo '<i class="fa-solid fa-star-half-stroke"></i> Product Review Management'; break;
+                            case 'discounts.php': echo '<i class="fa-solid fa-tags"></i> Discount Management'; break;
                             default: echo '<i class="fa-solid fa-gauge"></i> Dashboard'; break;
                         }
                         ?>
@@ -146,6 +156,16 @@ if (!isAdminLoggedIn() && basename($_SERVER['PHP_SELF']) !== 'login.php') {
         </header>
 
         <div class="admin-content">
+<?php
+    $adminFlashSuccess = getFlash('success');
+    $adminFlashError = getFlash('error');
+    if ($adminFlashSuccess !== '' || $adminFlashError !== ''):
+?>
+            <div class="admin-flash">
+                <?= alertBox('success', $adminFlashSuccess) ?>
+                <?= alertBox('error', $adminFlashError) ?>
+            </div>
+<?php endif; ?>
 <?php else: ?>
 <div class="admin-main-login">
 <?php endif; ?>

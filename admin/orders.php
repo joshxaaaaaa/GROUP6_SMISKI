@@ -1,29 +1,24 @@
 <?php
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
-
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
 
 if (!isAdminLoggedIn()) {
+    if (isset($_GET['ajax_details']) || isAjaxRequest()) {
+        jsonResponse(401, ['success' => false, 'message' => 'Your session has expired. Please log in again.']);
+    }
     header("Location: login.php");
     exit;
 }
 
 $db = getDB();
-$message = '';
-$error = '';
+$message = getFlash('success');
+$error = getFlash('error');
 
 $validOrderStatuses = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
-// Final statuses: once reached, the order status can no longer be changed
 $lockedOrderStatuses = ['delivered', 'cancelled'];
 
-/**
- * Returns '' when the status change is allowed, otherwise the reason it is not.
- */
 function orderStatusChangeError($fromStatus, $toStatus, array $validStatuses, array $lockedStatuses) {
     if (!in_array($toStatus, $validStatuses, true)) {
         return 'Invalid order status selected.';
@@ -37,7 +32,6 @@ function orderStatusChangeError($fromStatus, $toStatus, array $validStatuses, ar
     return '';
 }
 
-/** Puts the items of an order back into inventory. */
 function restoreOrderStock(PDO $db, $orderId) {
     $items = $db->prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ?");
     $items->execute([$orderId]);
@@ -54,26 +48,87 @@ try {
     
 }
 
+if (isset($_GET['ajax_details'])) {
+    $rawOrderId = $_GET['ajax_details'];
+    if (!is_string($rawOrderId) || !ctype_digit($rawOrderId) || (int)$rawOrderId < 1) {
+        jsonResponse(400, ['success' => false, 'message' => MSG_INVALID_OPERATION]);
+    }
+    $orderId = (int)$rawOrderId;
+    $oStmt = $db->prepare("SELECT * FROM orders WHERE id = ?");
+    $oStmt->execute([$orderId]);
+    $order = $oStmt->fetch();
+    if (!$order) {
+        jsonResponse(404, ['success' => false, 'message' => 'This order no longer exists.']);
+    }
+    header('Content-Type: text/html; charset=UTF-8');
+
+    if ($order) {
+        $iStmt = $db->prepare("SELECT * FROM order_items WHERE order_id = ?");
+        $iStmt->execute([$orderId]);
+        $items = $iStmt->fetchAll();
+
+        echo "<div style='display:flex; flex-direction:column; gap:0.5rem; margin-bottom:1rem; color: #1f2937;'>";
+        echo "<div><strong style='color:#064e3b;'>Order #:</strong> " . htmlspecialchars($order['order_number']) . "</div>";
+        echo "<div><strong style='color:#064e3b;'>Customer Name:</strong> " . htmlspecialchars($order['customer_name']) . "</div>";
+        echo "<div><strong style='color:#064e3b;'>Phone:</strong> " . htmlspecialchars($order['phone']) . "</div>";
+        echo "<div><strong style='color:#064e3b;'>Delivery Address:</strong> " . htmlspecialchars($order['delivery_address']) . "</div>";
+        echo "<div><strong style='color:#064e3b;'>Payment Method:</strong> " . htmlspecialchars($order['payment_method']) . " (" . ucfirst($order['payment_status'] ?? 'unpaid') . ")</div>";
+        if (!empty($order['payment_receipt'])) {
+            echo "<div><strong style='color:#064e3b;'>GCash Receipt:</strong> <a href='../" . htmlspecialchars($order['payment_receipt']) . "' target='_blank' style='color:#15803d; font-weight:600;'>View Full Image</a></div>";
+        }
+        echo "<div><strong style='color:#064e3b;'>Discount:</strong> " . htmlspecialchars($order['discount_type'] ?? 'None') . " (-₱" . number_format($order['discount_amount'], 2) . ")</div>";
+        echo "<div><strong style='color:#064e3b;'>Shipping Fee:</strong> ₱" . number_format($order['shipping_cost'], 2) . "</div>";
+        echo "<div><strong style='color:#064e3b;'>Tax Amount:</strong> ₱" . number_format($order['tax_amount'], 2) . "</div>";
+        echo "<div style='font-size:1.1rem; font-weight:700; color:#15803d; margin-top:0.3rem;'><strong>Grand Total:</strong> ₱" . number_format($order['total_amount'], 2) . "</div>";
+        echo "</div>";
+
+        echo "<h4 style='font-weight:700; margin-bottom:0.5rem; color:#064e3b;'>Ordered Items:</h4>";
+        echo "<table class='custom-table'>";
+        echo "<thead><tr><th style='padding:0.4rem;'>Item</th><th style='padding:0.4rem; text-align:center;'>Qty</th><th style='padding:0.4rem; text-align:right;'>Price</th><th style='padding:0.4rem; text-align:right;'>Subtotal</th></tr></thead><tbody>";
+        foreach ($items as $it) {
+            echo "<tr>";
+            echo "<td style='padding:0.4rem; color: #1f2937;'>" . htmlspecialchars($it['product_name']) . "</td>";
+            echo "<td style='padding:0.4rem; text-align:center;'>" . (int)$it['quantity'] . "</td>";
+            echo "<td style='padding:0.4rem; text-align:right;'>₱" . number_format($it['price'], 2) . "</td>";
+            echo "<td style='padding:0.4rem; text-align:right; font-weight:700; color:#15803d;'>₱" . number_format($it['subtotal'], 2) . "</td>";
+            echo "</tr>";
+        }
+        echo "</tbody></table>";
+    }
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = $_POST['action'] ?? '';
+    $v = new Validator($_POST);
+    $action = $v->choice('action', ['approve_payment', 'reject_payment', 'update_status', 'delete'], ['message' => MSG_INVALID_OPERATION]);
+    $id = $v->id('id');
+    if ($action === null || $id === null) {
+        abortRequest(400, MSG_INVALID_OPERATION, 'orders.php');
+    }
 
     if ($action === 'approve_payment') {
-        $id = intval($_POST['id'] ?? 0);
         if ($id > 0) {
             try {
                 $db->beginTransaction();
-                $cur = $db->prepare("SELECT status FROM orders WHERE id = ? FOR UPDATE");
+                $cur = $db->prepare("SELECT status, payment_method, payment_status FROM orders WHERE id = ? FOR UPDATE");
                 $cur->execute([$id]);
-                $prevStatus = $cur->fetchColumn();
+                $orderRow = $cur->fetch();
+                $prevStatus = $orderRow ? $orderRow['status'] : false;
+                $isWalletPayment = $orderRow && preg_match('/gcash|wallet/i', (string)$orderRow['payment_method']);
 
                 if ($prevStatus === false) {
                     $db->rollBack();
-                    $error = 'Order not found.';
+                    $error = 'This order no longer exists.';
+                } elseif (!$isWalletPayment) {
+                    $db->rollBack();
+                    $error = MSG_INVALID_OPERATION . ' Only GCash / e-wallet payments need manual approval.';
+                } elseif (($orderRow['payment_status'] ?? '') === 'paid') {
+                    $db->rollBack();
+                    $error = 'This payment has already been approved.';
                 } elseif (in_array($prevStatus, $lockedOrderStatuses, true)) {
                     $db->rollBack();
                     $error = 'Payment cannot be approved because this order is already ' . ucfirst($prevStatus) . '.';
                 } else {
-                    // Move a pending order to Processing; keep later statuses (e.g. Shipped) as they are
                     $newStatus = ($prevStatus === 'pending') ? 'processing' : $prevStatus;
                     $stmt = $db->prepare("UPDATE orders SET payment_status = 'paid', status = ? WHERE id = ?");
                     $stmt->execute([$newStatus, $id]);
@@ -83,13 +138,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } catch (Exception $e) {
                 if ($db->inTransaction()) $db->rollBack();
-                $error = 'Failed to approve payment: ' . $e->getMessage();
+                $error = 'Payment not approved. ' . safeErrorMessage($e, 'Payment approval failed');
             }
         }
     }
 
     if ($action === 'reject_payment') {
-        $id = intval($_POST['id'] ?? 0);
         if ($id > 0) {
             try {
                 $db->beginTransaction();
@@ -99,7 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if ($prevStatus === false) {
                     $db->rollBack();
-                    $error = 'Order not found.';
+                    $error = 'This order no longer exists.';
                 } elseif ($prevStatus === 'delivered') {
                     $db->rollBack();
                     $error = 'Payment cannot be rejected because this order has already been Delivered.';
@@ -115,25 +169,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } catch (Exception $e) {
                 if ($db->inTransaction()) $db->rollBack();
-                $error = 'Failed to reject payment: ' . $e->getMessage();
+                $error = 'Payment not rejected. ' . safeErrorMessage($e, 'Payment rejection failed');
             }
         }
     }
 
     if ($action === 'update_status') {
-        $id = intval($_POST['id'] ?? 0);
-        $status = strtolower(trim($_POST['status'] ?? ''));
+        $status = is_string($_POST['status'] ?? null) ? strtolower(trim($_POST['status'])) : '';
 
         if ($id > 0) {
             try {
                 $db->beginTransaction();
-                // Lock the order row so two updates can't adjust stock twice
                 $cur = $db->prepare("SELECT status FROM orders WHERE id = ? FOR UPDATE");
                 $cur->execute([$id]);
                 $prevStatus = $cur->fetchColumn();
 
                 $changeError = ($prevStatus === false)
-                    ? 'Order not found.'
+                    ? 'This order no longer exists.'
                     : orderStatusChangeError($prevStatus, $status, $validOrderStatuses, $lockedOrderStatuses);
 
                 if ($changeError !== '') {
@@ -144,7 +196,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $message = 'No changes made. The order is already ' . ucfirst($status) . '.';
                 } else {
                     if ($status === 'cancelled') {
-                        // Cancelling puts the reserved items back into inventory
                         restoreOrderStock($db, $id);
                     }
 
@@ -161,13 +212,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } catch (Exception $e) {
                 if ($db->inTransaction()) $db->rollBack();
-                $error = 'Failed to update order status: ' . $e->getMessage();
+                $error = 'Order status not updated. ' . safeErrorMessage($e, 'Order status update failed');
             }
         }
     }
 
     if ($action === 'delete') {
-        $id = intval($_POST['id'] ?? 0);
         if ($id > 0) {
             try {
                 $db->beginTransaction();
@@ -175,22 +225,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $cur->execute([$id]);
                 $prevStatus = $cur->fetchColumn();
 
-                // Delivered items have left the inventory and cancelled orders were already restocked
-                if ($prevStatus !== false && !in_array($prevStatus, ['cancelled', 'delivered'], true)) {
-                    restoreOrderStock($db, $id);
-                }
+                if ($prevStatus === false) {
+                    $db->rollBack();
+                    $error = 'This order no longer exists.';
+                } else {
+                    if (!in_array($prevStatus, ['cancelled', 'delivered'], true)) {
+                        restoreOrderStock($db, $id);
+                    }
 
-                $stmt = $db->prepare("DELETE FROM orders WHERE id = ?");
-                $stmt->execute([$id]);
-                $db->commit();
-                logActivity($_SESSION['user_id'], 'ORDER_DELETED', "Deleted order ID $id");
-                $message = 'Order deleted successfully!';
+                    $stmt = $db->prepare("DELETE FROM orders WHERE id = ?");
+                    $stmt->execute([$id]);
+                    $db->commit();
+                    logActivity($_SESSION['user_id'], 'ORDER_DELETED', "Deleted order ID $id");
+                    $message = 'Order deleted successfully!';
+                }
             } catch (Exception $e) {
                 if ($db->inTransaction()) $db->rollBack();
-                $error = 'Failed to delete order: ' . $e->getMessage();
+                $error = 'Order not deleted. ' . safeErrorMessage($e, 'Order delete failed');
             }
         }
     }
+
+    if ($message !== '') setFlash('success', $message);
+    if ($error !== '') setFlash('error', $error);
+    redirectTo('orders.php');
 }
 
 $orders = $db->query("
@@ -203,7 +261,6 @@ $orders = $db->query("
 require_once __DIR__ . '/includes/header.php';
 ?>
 <?php
-    // Presentation-only: order status -> pill class
     $orderPill = function ($status) {
         switch ($status) {
             case 'delivered':  return 'st-delivered';
@@ -259,7 +316,7 @@ require_once __DIR__ . '/includes/header.php';
                                 <span class="cell-strong"><?= htmlspecialchars($o['customer_name']) ?></span>
                                 <span class="sub"><?= htmlspecialchars($o['customer_email'] ?? '') ?></span>
                             </td>
-                            <td class="muted"><?= htmlspecialchars($o['phone']) ?></td>
+                            <td class="muted"><?= htmlspecialchars($o['phone'] ?? '') ?></td>
                             <td>
                                 <span class="cell-strong" style="display:block; margin-bottom:.25rem;"><?= htmlspecialchars($o['payment_method']) ?></span>
                                 <?php if ($o['payment_status'] === 'paid'): ?>
@@ -274,12 +331,12 @@ require_once __DIR__ . '/includes/header.php';
                             </td>
                             <td>
                                 <?php if ($isGcash && !empty($o['payment_receipt'])): ?>
-                                    <button type="button" class="btn btn-secondary btn-sm" onclick='openReceiptModal(<?= htmlspecialchars(json_encode($o), ENT_QUOTES, "UTF-8") ?>)'>
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick='openReceiptModal(<?= jsonAttr($o) ?>)'>
                                         <img src="../<?= htmlspecialchars($o['payment_receipt']) ?>" alt="" style="width:26px;height:26px;object-fit:cover;border-radius:6px;border:1px solid var(--line);">
                                         View receipt
                                     </button>
                                 <?php elseif ($isGcash && ($o['payment_status'] ?? '') !== 'paid'): ?>
-                                    <button type="button" class="btn btn-secondary btn-sm" onclick='openReceiptModal(<?= htmlspecialchars(json_encode($o), ENT_QUOTES, "UTF-8") ?>)'>
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick='openReceiptModal(<?= jsonAttr($o) ?>)'>
                                         <i class="fa-solid fa-receipt"></i> Verify payment
                                     </button>
                                 <?php elseif ($isGcash): ?>
@@ -302,10 +359,11 @@ require_once __DIR__ . '/includes/header.php';
                                     <button onclick="viewOrderDetails(<?= $o['id'] ?>)" class="btn btn-secondary btn-sm" title="View Details">
                                         <i class="fa-solid fa-eye"></i> Details
                                     </button>
-                                    <button onclick='openStatusModal(<?= htmlspecialchars(json_encode($o), ENT_QUOTES, "UTF-8") ?>)' title="Update Status" class="btn btn-primary btn-sm">
+                                    <button onclick='openStatusModal(<?= jsonAttr($o) ?>)' title="Update Status" class="btn btn-primary btn-sm">
                                         <i class="fa-solid fa-arrows-rotate"></i> Status
                                     </button>
                                     <form method="POST" onsubmit="return confirm('Are you sure you want to delete this order record?')">
+                                        <?= csrfField() ?>
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= $o['id'] ?>">
                                         <button type="submit" class="btn btn-danger btn-sm" title="Delete Order" aria-label="Delete order">
@@ -322,7 +380,6 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<!-- Receipt Modal -->
 <div id="receiptModal" class="modal-overlay" style="display: none;">
     <div class="modal-card wide">
         <button onclick="closeReceiptModal()" class="modal-close" aria-label="Close">&times;</button>
@@ -343,6 +400,7 @@ require_once __DIR__ . '/includes/header.php';
 
         <div class="modal-actions">
             <form method="POST">
+                <?= csrfField() ?>
                 <input type="hidden" name="action" value="approve_payment">
                 <input type="hidden" name="id" id="receipt_approve_id">
                 <button type="submit" id="receipt_approve_btn" class="btn btn-primary btn-lg">
@@ -350,6 +408,7 @@ require_once __DIR__ . '/includes/header.php';
                 </button>
             </form>
             <form method="POST" onsubmit="return confirm('Are you sure you want to reject this payment and cancel the order?')">
+                <?= csrfField() ?>
                 <input type="hidden" name="action" value="reject_payment">
                 <input type="hidden" name="id" id="receipt_reject_id">
                 <button type="submit" id="receipt_reject_btn" class="btn btn-danger btn-lg">
@@ -360,12 +419,12 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<!-- Status Modal -->
 <div id="statusModal" class="modal-overlay" style="display: none;">
     <div class="modal-card">
         <button onclick="closeStatusModal()" class="modal-close" aria-label="Close">&times;</button>
         <h3>Update order status</h3>
         <form method="POST">
+            <?= csrfField() ?>
             <input type="hidden" name="action" value="update_status">
             <input type="hidden" name="id" id="status_order_id">
             <div style="margin-bottom: 1rem;">
@@ -392,7 +451,6 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<!-- View Details Modal -->
 <div id="viewModal" class="modal-overlay" style="display: none;">
     <div class="modal-card wide">
         <button onclick="closeViewModal()" class="modal-close" aria-label="Close">&times;</button>
@@ -422,7 +480,6 @@ function openReceiptModal(o) {
         if (notice) notice.style.display = 'block';
     }
 
-    // Payments of Delivered / Cancelled orders can no longer be approved (and Delivered can't be rejected)
     const status = (o.status || '').toLowerCase();
     const approveBtn = document.getElementById('receipt_approve_btn');
     const rejectBtn = document.getElementById('receipt_reject_btn');
@@ -458,7 +515,6 @@ function openStatusModal(o) {
     const locked = (current === 'delivered' || current === 'cancelled');
 
     select.value = current;
-    // Final statuses (Delivered / Cancelled) can't be changed to anything else
     Array.from(select.options).forEach(opt => {
         opt.disabled = locked && opt.value !== current;
     });

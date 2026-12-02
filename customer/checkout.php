@@ -13,7 +13,6 @@ if (function_exists('isCustomerLoggedIn') && !isCustomerLoggedIn()) {
     exit;
 }
 
-// Load the customer's saved cart so checkout matches what the cart shows
 syncCustomerCart();
 
 if (empty($_SESSION['cart'])) {
@@ -27,46 +26,16 @@ try {
     $db->exec("ALTER TABLE orders ADD COLUMN payment_receipt VARCHAR(255) NULL AFTER payment_method");
     $db->exec("ALTER TABLE orders ADD COLUMN payment_status VARCHAR(50) DEFAULT 'unpaid' AFTER payment_receipt");
 } catch (Exception $e) {
-    // Ignore if columns already exist
 }
 
 $shippingCost = 50.00;
 $taxRate = 12.0; 
-$loyaltyDiscountRate = 5.0;   // Loyal Customer Discount (% off product subtotal)
-$loyaltyMinPurchases = 5;     // Completed (delivered) purchases needed to qualify
 
 $settingsStmt = $db->query("SELECT setting_key, setting_value FROM system_settings");
 while ($row = $settingsStmt->fetch()) {
     if ($row['setting_key'] === 'shipping_cost') $shippingCost = floatval($row['setting_value']);
     if ($row['setting_key'] === 'tax_rate') $taxRate = floatval($row['setting_value']);
-    if ($row['setting_key'] === 'loyalty_discount_rate') $loyaltyDiscountRate = floatval($row['setting_value']);
-    if ($row['setting_key'] === 'loyalty_min_purchases') $loyaltyMinPurchases = max(1, intval($row['setting_value']));
 }
-
-/**
- * Loyalty status from the customer's purchase history.
- * Only successfully completed purchases (orders marked Delivered) count,
- * so the status is re-assessed whenever an order is delivered.
- */
-function getLoyaltyStatus(PDO $db, $customerId, $minPurchases) {
-    $stmt = $db->prepare("SELECT COUNT(*) FROM orders WHERE customer_id = ? AND status = 'delivered'");
-    $stmt->execute([$customerId]);
-    $completed = (int)$stmt->fetchColumn();
-    return [
-        'completed' => $completed,
-        'required'  => $minPurchases,
-        'remaining' => max(0, $minPurchases - $completed),
-        'eligible'  => $completed >= $minPurchases,
-    ];
-}
-
-$loyalty = getLoyaltyStatus($db, (int)($_SESSION['user_id'] ?? 0), $loyaltyMinPurchases);
-$loyaltyRateLabel = rtrim(rtrim(number_format($loyaltyDiscountRate, 2, '.', ''), '0'), '.') . '%';
-
-// Applied automatically for eligible customers; they can choose "Remove Discount".
-// Removing it only affects this order — loyalty status is based on purchase history.
-$applyLoyaltyDiscount = $loyalty['eligible']
-    && (($_SERVER['REQUEST_METHOD'] === 'POST') ? (($_POST['apply_loyalty_discount'] ?? '1') === '1') : true);
 
 $productIds = array_keys($_SESSION['cart']);
 $inClause = implode(',', array_fill(0, count($productIds), '?'));
@@ -76,11 +45,21 @@ $products = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $cartItems = [];
 $subtotal = 0;
+$cartProblems = [];
 
 foreach ($products as $p) {
-    $qty = $_SESSION['cart'][$p['id']];
-    $itemSubtotal = $p['price'] * $qty;
+    $qty = (int)$_SESSION['cart'][$p['id']];
+    if ($qty < 1) {
+        continue;
+    }
+    $itemSubtotal = round((float)$p['price'] * $qty, 2);
     $subtotal += $itemSubtotal;
+
+    if (($p['status'] ?? 'active') !== 'active') {
+        $cartProblems[] = '"' . $p['name'] . '" is no longer available.';
+    } elseif ($qty > (int)$p['stock_quantity']) {
+        $cartProblems[] = '"' . $p['name'] . '": ' . msgInsufficientStock($p['stock_quantity']);
+    }
 
     $cartItems[] = [
         'id' => $p['id'],
@@ -90,108 +69,174 @@ foreach ($products as $p) {
         'subtotal' => $itemSubtotal
     ];
 }
+$subtotal = round($subtotal, 2);
+
+if (empty($cartItems)) {
+    setFlash('error', 'Your cart is empty or its items are no longer available.');
+    header("Location: cart.php", true, 303);
+    exit;
+}
+if ($cartProblems) {
+    $_SESSION['cart_error'] = 'Please update your cart before checking out. ' . implode(' ', $cartProblems);
+    header("Location: cart.php", true, 303);
+    exit;
+}
+
+$accountStmt = $db->prepare("SELECT id, status FROM users WHERE id = ? AND role = 'customer'");
+$accountStmt->execute([(int)$_SESSION['user_id']]);
+$account = $accountStmt->fetch();
+if (!$account || $account['status'] !== 'active') {
+    $_SESSION = [];
+    session_regenerate_id(true);
+    setFlash('error', 'Your account is not available. Please log in again or contact support.');
+    header("Location: login.php", true, 303);
+    exit;
+}
+
+$checkoutDiscounts = getCheckoutDiscounts((int)$account['id'], $subtotal);
 
 $error = '';
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $customerName = sanitize($_POST['customer_name'] ?? ($_SESSION['user_name'] ?? ''));
-    $phone = sanitize($_POST['phone'] ?? ($_SESSION['user_phone'] ?? ''));
-    $address = sanitize($_POST['delivery_address'] ?? ($_SESSION['user_address'] ?? ''));
-    $paymentMethod = sanitize($_POST['payment_method'] ?? 'COD');
+$errors = [];
+$old = [];
 
+$allowedPaymentMethods = ['Cash on Delivery (COD)', 'E-Wallet / GCash', 'Credit / Debit Card'];
+
+function isValidCardNumber($digits) {
+    if (!preg_match('/^\d{13,19}$/', $digits)) {
+        return false;
+    }
+    $sum = 0;
+    $double = false;
+    for ($i = strlen($digits) - 1; $i >= 0; $i--) {
+        $n = (int)$digits[$i];
+        if ($double) {
+            $n *= 2;
+            if ($n > 9) $n -= 9;
+        }
+        $sum += $n;
+        $double = !$double;
+    }
+    return $sum % 10 === 0;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $v = new Validator($_POST);
+    $customerName = $v->personName('customer_name');
+    $phone = $v->phone('phone');
+    $address = $v->text('delivery_address', ['required' => true, 'min' => 5, 'max' => 500, 'multiline' => true,
+        'minMessage' => 'Please enter your complete delivery address (at least 5 characters).']);
+    $paymentChoice = $v->choice('payment_method', $allowedPaymentMethods, ['requiredMessage' => 'Please choose a payment method.']);
+    $rawDiscount = $_POST['discount_id'] ?? null;
+    $discountChoice = null;
+    if ($rawDiscount !== null) {
+        if (!is_string($rawDiscount) || ($rawDiscount !== 'none' && !ctype_digit($rawDiscount))) {
+            $v->addError('discount_id', MSG_INVALID_OPERATION);
+        } else {
+            $discountChoice = $rawDiscount === 'none' ? 'none' : (int)$rawDiscount;
+        }
+    }
+    $old = ['customer_name' => $customerName, 'phone' => $phone, 'delivery_address' => $address, 'payment_method' => $paymentChoice, 'discount_id' => is_string($rawDiscount) ? $rawDiscount : null];
+
+    $selectedDiscount = null;
+    if ($discountChoice === null && !$v->hasError('discount_id')) {
+        $selectedDiscount = $checkoutDiscounts['available'][0] ?? null;
+    } elseif (is_int($discountChoice)) {
+        foreach ($checkoutDiscounts['available'] as $candidate) {
+            if ((int)$candidate['id'] === $discountChoice) {
+                $selectedDiscount = $candidate;
+                break;
+            }
+        }
+        if ($selectedDiscount === null) {
+            $chosen = fetchDiscountWithStatus($discountChoice);
+            $v->addError('discount_id', $chosen ? (discountEligibilityError($chosen, $checkoutDiscounts['completed'], $subtotal) ?: MSG_DISCOUNT_UNAVAILABLE) : MSG_DISCOUNT_UNAVAILABLE);
+        }
+    }
+
+    $paymentMethod = (string)$paymentChoice;
     $paymentReceipt = null;
     $paymentStatus = 'unpaid';
-
-    $isGcash = (strpos(strtolower($paymentMethod), 'gcash') !== false || strpos(strtolower($paymentMethod), 'wallet') !== false || strpos(strtolower($paymentMethod), 'e-wallet') !== false);
-    $isCard = (strpos(strtolower($paymentMethod), 'card') !== false || strpos(strtolower($paymentMethod), 'credit') !== false);
+    $isGcash = $paymentChoice === 'E-Wallet / GCash';
+    $isCard = $paymentChoice === 'Credit / Debit Card';
+    $receiptCheck = null;
 
     if ($isGcash) {
         $paymentStatus = 'pending_verification';
-        if (isset($_FILES['payment_receipt']) && $_FILES['payment_receipt']['error'] !== UPLOAD_ERR_NO_FILE) {
-            $receiptErr = $_FILES['payment_receipt']['error'];
-            if ($receiptErr === UPLOAD_ERR_INI_SIZE || $receiptErr === UPLOAD_ERR_FORM_SIZE) {
-                $error = 'The payment receipt image is too large. Please select a screenshot under 5MB or compress it first.';
-            } else if ($receiptErr !== UPLOAD_ERR_OK) {
-                $error = 'Failed to upload GCash receipt screenshot (Error code: ' . $receiptErr . ').';
-            } else {
-                $uploadDir = __DIR__ . '/../assets/uploads/receipts/';
-                if (!is_dir($uploadDir)) {
-                    @mkdir($uploadDir, 0777, true);
-                }
-                $ext = strtolower(pathinfo($_FILES['payment_receipt']['name'], PATHINFO_EXTENSION));
-                $allowed = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'avif', 'bmp', 'tiff'];
-                if (!in_array($ext, $allowed)) {
-                    $error = 'Invalid image format (.' . htmlspecialchars($ext) . ') for GCash receipt. Accepted formats: PNG, JPG, WebP, HEIC.';
-                } else {
-                    $filename = 'gcash_' . time() . '_' . uniqid() . '.' . $ext;
-                    $targetFile = $uploadDir . $filename;
-                    if (move_uploaded_file($_FILES['payment_receipt']['tmp_name'], $targetFile)) {
-                        @chmod($targetFile, 0666);
-                        $paymentReceipt = 'assets/uploads/receipts/' . $filename;
-                    } else {
-                        $error = 'Failed to save GCash receipt screenshot. Please check write permissions for assets/uploads/receipts/';
-                    }
-                }
-            }
-        } else {
-            $error = 'Please upload a screenshot of your GCash payment receipt.';
+        $receiptCheck = checkImageUpload('payment_receipt', allowedImageTypes(false), UPLOAD_MAX_BYTES, true);
+        if ($receiptCheck['error'] !== null) {
+            $v->addError('payment_receipt', $receiptCheck['error'] === MSG_REQUIRED
+                ? 'Please upload a screenshot of your GCash payment receipt.'
+                : $receiptCheck['error']);
         }
     } elseif ($isCard) {
-        $cardName = sanitize($_POST['card_name'] ?? '');
-        $cardNumber = preg_replace('/\s+/', '', sanitize($_POST['card_number'] ?? ''));
-        $cardExpiry = sanitize($_POST['card_expiry'] ?? '');
-        $cardCvv = sanitize($_POST['card_cvv'] ?? '');
-
-        if (empty($cardName) || strlen($cardNumber) < 13 || empty($cardExpiry) || strlen($cardCvv) < 3) {
-            $error = 'Please enter valid Credit/Debit Card details (Cardholder Name, 16-digit Card Number, Expiry MM/YY, and CVV).';
-        } else {
+        $cardName = $v->personName('card_name', ['patternMessage' => 'Please enter the cardholder name as shown on the card.']);
+        $cardNumber = preg_replace('/[\s-]+/', '', $v->text('card_number', ['required' => true, 'max' => 23]));
+        if (!$v->hasError('card_number') && !isValidCardNumber($cardNumber)) {
+            $v->addError('card_number', 'Please enter a valid card number (13 to 19 digits).');
+        }
+        $cardExpiry = $v->text('card_expiry', ['required' => true, 'max' => 5]);
+        if (!$v->hasError('card_expiry')) {
+            if (!preg_match('/^(0[1-9]|1[0-2])\/(\d{2})$/', $cardExpiry, $m)) {
+                $v->addError('card_expiry', 'Please enter a valid expiry date in MM/YY format.');
+            } elseif (mktime(0, 0, 0, (int)$m[1] + 1, 1, 2000 + (int)$m[2]) <= time()) {
+                $v->addError('card_expiry', 'This card has expired. Please use a different card.');
+            }
+        }
+        $cardCvv = $v->text('card_cvv', ['required' => true, 'max' => 4]);
+        if (!$v->hasError('card_cvv') && !preg_match('/^\d{3,4}$/', $cardCvv)) {
+            $v->addError('card_cvv', 'Please enter the 3- or 4-digit security code (CVV).');
+        }
+        $old['card_name'] = $cardName;
+        if (!$v->fails()) {
             $paymentStatus = 'paid';
-            $last4 = substr($cardNumber, -4);
-            $paymentMethod = "Card (ending in $last4)";
+            $paymentMethod = 'Card (ending in ' . substr($cardNumber, -4) . ')';
         }
     }
 
-    if (empty($customerName) || empty($phone) || empty($address)) {
-        $error = 'Please complete your order details (Name, Phone, and Delivery Address).';
+    $errors = $v->errors();
+
+    if ($errors) {
+        $error = MSG_FORM_ERRORS;
+        http_response_code(422);
+    } elseif (!consumeFormToken('checkout', $_POST['form_token'] ?? '')) {
+        if (!empty($_SESSION['latest_order'])) {
+            header("Location: success.php", true, 303);
+            exit;
+        }
+        setFlash('error', MSG_DUPLICATE . ' Please check Track Orders before trying again.');
+        header("Location: orders.php", true, 303);
+        exit;
     }
 
-    if (empty($error)) {
-        // Re-check eligibility against the latest purchase history before placing the order
-        $loyalty = getLoyaltyStatus($db, (int)($_SESSION['user_id'] ?? 0), $loyaltyMinPurchases);
-        $applyLoyaltyDiscount = $loyalty['eligible'] && (($_POST['apply_loyalty_discount'] ?? '1') === '1');
-
-        // Only one discount per order: the Loyal Customer Discount (no other promotions are combined)
-        $discountAmount = $applyLoyaltyDiscount ? round($subtotal * ($loyaltyDiscountRate / 100), 2) : 0;
-        $discountedSubtotal = $subtotal - $discountAmount;
-        $taxAmount = $discountedSubtotal * ($taxRate / 100);
-        $totalAmount = $discountedSubtotal + $taxAmount + $shippingCost;
+    if (empty($errors)) {
+        $discountAmount = 0;
+        $discountType = 'None';
+        $discountId = null;
 
         try {
-            $db->beginTransaction();
-
-            $userCheck = $db->prepare("SELECT id FROM users WHERE id = ?");
-            $userCheck->execute([$_SESSION['user_id'] ?? 0]);
-            $customerId = $userCheck->fetchColumn();
-
-            if (!$customerId) {
-                $email = $_SESSION['user_email'] ?? ('customer_' . time() . '_' . rand(100, 999) . '@store.com');
-                $insUser = $db->prepare("INSERT INTO users (full_name, email, password, phone, address, role, status) VALUES (?, ?, 'customer123', ?, ?, 'customer', 'active')");
-                $insUser->execute([$customerName, $email, $phone, $address]);
-                $customerId = $db->lastInsertId();
-                $_SESSION['user_id'] = $customerId;
-                $_SESSION['user_name'] = $customerName;
-                $_SESSION['user_email'] = $email;
-                $_SESSION['user_role'] = 'customer';
+            if ($isGcash) {
+                $paymentReceipt = storeCheckedUpload($receiptCheck, 'receipts', 'gcash');
             }
 
-            $orderStmt = $db->prepare("
-                INSERT INTO orders (customer_id, customer_name, phone, delivery_address, payment_method, payment_receipt, payment_status, subtotal, discount_type, discount_amount, shipping_cost, tax_amount, total_amount, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-            ");
+            $db->beginTransaction();
+            $customerId = (int)$account['id'];
 
-            // discount_type column is VARCHAR(20)
-            $discountType = $applyLoyaltyDiscount ? substr('Loyal Customer (' . $loyaltyRateLabel . ')', 0, 20) : 'None';
+            if ($selectedDiscount !== null) {
+                $lockedDiscount = fetchDiscountWithStatus($selectedDiscount['id'], true);
+                $discountError = $lockedDiscount ? discountEligibilityError($lockedDiscount, countCompletedOrders($customerId), $subtotal) : MSG_DISCOUNT_UNAVAILABLE;
+                if ($discountError !== '') {
+                    throw new UserFacingException($discountError . ' Please review your discount and try again.', 409);
+                }
+                $discountAmount = calculateDiscountAmount($lockedDiscount, $subtotal);
+                $discountType = discountOrderLabel($lockedDiscount);
+                $discountId = (int)$lockedDiscount['id'];
+            }
+            $discountedSubtotal = $subtotal - $discountAmount;
+            $taxAmount = round($discountedSubtotal * ($taxRate / 100), 2);
+            $totalAmount = round($discountedSubtotal + $taxAmount + $shippingCost, 2);
 
-            $orderStmt->execute([
+            $orderColumns = "customer_id, customer_name, phone, delivery_address, payment_method, payment_receipt, payment_status, subtotal, discount_type, discount_amount, shipping_cost, tax_amount, total_amount, status";
+            $orderValues = [
                 $customerId,
                 $customerName,
                 $phone,
@@ -204,8 +249,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $discountAmount,
                 $shippingCost,
                 $taxAmount,
-                $totalAmount
-            ]);
+                $totalAmount,
+                'pending'
+            ];
+            if (ordersHaveDiscountColumn()) {
+                $orderColumns .= ", discount_id";
+                $orderValues[] = $discountId;
+            }
+            $orderStmt = $db->prepare("INSERT INTO orders ($orderColumns) VALUES (" . implode(', ', array_fill(0, count($orderValues), '?')) . ")");
+            $orderStmt->execute($orderValues);
 
             $orderId = $db->lastInsertId();
 
@@ -214,8 +266,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $orderNum = $noStmt->fetchColumn();
 
             $itemStmt = $db->prepare("INSERT INTO order_items (order_id, product_id, product_name, quantity, price, subtotal) VALUES (?, ?, ?, ?, ?, ?)");
-            // Only deduct stock when enough units are available (prevents negative stock)
-            $stockStmt = $db->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND stock_quantity >= ?");
+            $stockStmt = $db->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND status = 'active' AND stock_quantity >= ?");
             $stockLeftStmt = $db->prepare("SELECT stock_quantity FROM products WHERE id = ?");
 
             foreach ($cartItems as $item) {
@@ -223,7 +274,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($stockStmt->rowCount() === 0) {
                     $stockLeftStmt->execute([$item['id']]);
                     $left = max(0, (int)$stockLeftStmt->fetchColumn());
-                    throw new Exception('Sorry, only ' . $left . ' unit(s) of "' . $item['name'] . '" are left in stock. Please update the quantity in your cart.');
+                    throw new UserFacingException('"' . $item['name'] . '": ' . msgInsufficientStock($left) . ' Please update the quantity in your cart.', 409);
                 }
                 $itemStmt->execute([$orderId, $item['id'], $item['name'], $item['quantity'], $item['price'], $item['subtotal']]);
             }
@@ -231,33 +282,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->commit();
 
             if (function_exists('logActivity')) {
-                $discountNote = $applyLoyaltyDiscount ? " with Loyal Customer Discount (-₱" . number_format($discountAmount, 2) . ")" : "";
+                $discountNote = $discountId !== null ? " with " . $discountType . " (-₱" . number_format($discountAmount, 2) . ")" : "";
                 logActivity($_SESSION['user_id'], 'ORDER_PLACED', "Order $orderNum placed for total amount ₱" . number_format($totalAmount, 2) . $discountNote);
             }
 
             $_SESSION['cart'] = [];
-            persistCart(); // clear the saved cart as well
+            persistCart();
             $_SESSION['latest_order'] = [
                 'order_number' => $orderNum,
                 'total_amount' => $totalAmount,
                 'payment_method' => $paymentMethod
             ];
 
-            header("Location: success.php");
+            header("Location: success.php", true, 303);
             exit;
 
         } catch (Exception $e) {
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
-            $error = 'Failed to place order: ' . $e->getMessage();
+            deleteStoredUpload($paymentReceipt);
+            $error = 'Your order was not placed. ' . safeErrorMessage($e, 'Order placement failed');
+            http_response_code($e instanceof UserFacingException ? $e->getHttpStatus() : 500);
         }
     }
 }
 
-// Values for the initial order summary (JavaScript recalculates when the discount is removed/applied)
-$loyaltyDiscountValue = $loyalty['eligible'] ? round($subtotal * ($loyaltyDiscountRate / 100), 2) : 0;
-$previewDiscount = $applyLoyaltyDiscount ? $loyaltyDiscountValue : 0;
+$selectedPayment = in_array($old['payment_method'] ?? '', $allowedPaymentMethods, true) ? $old['payment_method'] : 'Cash on Delivery (COD)';
+
+$checkoutToken = generateFormToken('checkout');
+
+$checkoutDiscounts = getCheckoutDiscounts((int)$account['id'], $subtotal);
+$availableDiscounts = $checkoutDiscounts['available'];
+$defaultDiscountId = $availableDiscounts ? (string)$availableDiscounts[0]['id'] : 'none';
+$selectedDiscountId = isset($old['discount_id']) && is_string($old['discount_id']) ? $old['discount_id'] : $defaultDiscountId;
+$previewDiscount = 0;
+$previewLabel = '';
+$previewName = '';
+$selectionFound = $selectedDiscountId === 'none';
+foreach ($availableDiscounts as $d) {
+    if ((string)$d['id'] === $selectedDiscountId) {
+        $previewDiscount = $d['amount'];
+        $previewLabel = $d['label'];
+        $previewName = $d['name'];
+        $selectionFound = true;
+    }
+}
+if (!$selectionFound) {
+    $selectedDiscountId = $defaultDiscountId;
+    if ($availableDiscounts) {
+        $previewDiscount = $availableDiscounts[0]['amount'];
+        $previewLabel = $availableDiscounts[0]['label'];
+        $previewName = $availableDiscounts[0]['name'];
+    }
+}
+$loyalDiscountAvailable = false;
+foreach ($availableDiscounts as $d) {
+    if ((int)$d['min_completed_orders'] > 0) {
+        $loyalDiscountAvailable = true;
+    }
+}
 $previewTax = ($subtotal - $previewDiscount) * ($taxRate / 100);
 $previewTotal = ($subtotal - $previewDiscount) + $previewTax + $shippingCost;
 
@@ -291,39 +375,41 @@ if (file_exists('includes/header.php')) {
     <?php endif; ?>
 
     <form method="POST" action="checkout.php" id="checkoutForm" enctype="multipart/form-data">
+        <?= csrfField() ?>
+        <input type="hidden" name="form_token" value="<?= htmlspecialchars($checkoutToken) ?>">
         <div class="two-col">
 
-            <!-- Left column: details, payment, items -->
             <div class="stack">
 
-                <!-- Customer Details -->
                 <section class="card">
                     <h3 class="panel-title"><i class="fa-solid fa-user-gear"></i> Customer &amp; delivery details</h3>
 
                     <div class="field-row">
                         <div class="field">
                             <label for="co_name">Full name</label>
-                            <input type="text" id="co_name" name="customer_name" required value="<?= htmlspecialchars($_POST['customer_name'] ?? ($_SESSION['user_name'] ?? '')) ?>" class="input">
+                            <input type="text" id="co_name" name="customer_name" required minlength="2" maxlength="100" autocomplete="name" value="<?= oldValue($old, 'customer_name', $_SESSION['user_name'] ?? '') ?>" class="input<?= invalidClass($errors, 'customer_name') ?>"<?= invalidAttr($errors, 'customer_name') ?>>
+                            <?= fieldError($errors, 'customer_name') ?>
                         </div>
                         <div class="field">
                             <label for="co_phone">Phone number</label>
-                            <input type="text" id="co_phone" name="phone" required value="<?= htmlspecialchars($_POST['phone'] ?? ($_SESSION['user_phone'] ?? '')) ?>" class="input">
+                            <input type="tel" id="co_phone" name="phone" required data-phone-input inputmode="numeric" pattern="[0-9]{7,15}" maxlength="15" placeholder="09123456789" title="Numbers only (7 to 15 digits)" autocomplete="tel" value="<?= oldValue($old, 'phone', $_SESSION['user_phone'] ?? '') ?>" class="input<?= invalidClass($errors, 'phone') ?>"<?= invalidAttr($errors, 'phone') ?>>
+                            <?= fieldError($errors, 'phone') ?>
                         </div>
                     </div>
 
                     <div class="field" style="margin-bottom:0;">
                         <label for="co_address">Delivery address</label>
-                        <textarea id="co_address" name="delivery_address" rows="3" required class="textarea"><?= htmlspecialchars($_POST['delivery_address'] ?? ($_SESSION['user_address'] ?? '')) ?></textarea>
+                        <textarea id="co_address" name="delivery_address" rows="3" required minlength="5" maxlength="500" data-counter class="textarea<?= invalidClass($errors, 'delivery_address') ?>"<?= invalidAttr($errors, 'delivery_address') ?>><?= oldValue($old, 'delivery_address', $_SESSION['user_address'] ?? '') ?></textarea>
+                        <?= fieldError($errors, 'delivery_address') ?>
                     </div>
                 </section>
 
-                <!-- Payment Method -->
                 <section class="card">
                     <h3 class="panel-title"><i class="fa-solid fa-wallet"></i> Payment method</h3>
 
                     <div style="display: flex; flex-direction: column; gap: .75rem;">
-                        <label class="smiski-subcard pay-option active-payment">
-                            <input type="radio" name="payment_method" value="Cash on Delivery (COD)" checked>
+                        <label class="smiski-subcard pay-option">
+                            <input type="radio" name="payment_method" value="Cash on Delivery (COD)" required <?= $selectedPayment === 'Cash on Delivery (COD)' ? 'checked' : '' ?>>
                             <span class="po-icon"><i class="fa-solid fa-money-bill-wave"></i></span>
                             <span>
                                 <b>Cash on Delivery (COD)</b>
@@ -332,7 +418,7 @@ if (file_exists('includes/header.php')) {
                         </label>
 
                         <label class="smiski-subcard pay-option">
-                            <input type="radio" name="payment_method" value="E-Wallet / GCash">
+                            <input type="radio" name="payment_method" value="E-Wallet / GCash" <?= $selectedPayment === 'E-Wallet / GCash' ? 'checked' : '' ?>>
                             <span class="po-icon"><i class="fa-solid fa-mobile-screen-button"></i></span>
                             <span>
                                 <b>E-Wallet / GCash / Maya</b>
@@ -341,7 +427,7 @@ if (file_exists('includes/header.php')) {
                         </label>
 
                         <label class="smiski-subcard pay-option">
-                            <input type="radio" name="payment_method" value="Credit / Debit Card">
+                            <input type="radio" name="payment_method" value="Credit / Debit Card" <?= $selectedPayment === 'Credit / Debit Card' ? 'checked' : '' ?>>
                             <span class="po-icon"><i class="fa-solid fa-credit-card"></i></span>
                             <span>
                                 <b>Credit / Debit Card</b>
@@ -349,8 +435,8 @@ if (file_exists('includes/header.php')) {
                             </span>
                         </label>
                     </div>
+                    <?= fieldError($errors, 'payment_method') ?>
 
-                    <!-- GCash Upload Section -->
                     <div id="gcashUploadSection" class="pay-panel" style="display: none;">
                         <div class="gcash-card">
                             <i class="fa-solid fa-mobile-screen-button"></i>
@@ -369,11 +455,11 @@ if (file_exists('includes/header.php')) {
                             <span class="dz-title" id="dzTitle">Drop your screenshot here, or click to browse</span>
                             <span class="dz-hint">PNG, JPG, WebP or HEIC, under 5 MB</span>
                             <img class="dz-preview" id="dzPreview" alt="Receipt preview">
-                            <input type="file" name="payment_receipt" id="payment_receipt_input" accept="image/*">
+                            <input type="file" name="payment_receipt" id="payment_receipt_input" data-required-when-shown accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,image/bmp,image/tiff,.heic,.heif" data-max-size="5242880" data-error-target="#receiptDropzone" class="<?= trim(invalidClass($errors, 'payment_receipt')) ?>"<?= invalidAttr($errors, 'payment_receipt') ?>>
                         </label>
+                        <?= fieldError($errors, 'payment_receipt') ?>
                     </div>
 
-                    <!-- Card Payment Section -->
                     <div id="cardPaymentSection" class="pay-panel" style="display: none;">
                         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: .9rem;">
                             <b><i class="fa-solid fa-credit-card" style="color: var(--glow-deep);"></i> Card details</b>
@@ -386,26 +472,29 @@ if (file_exists('includes/header.php')) {
 
                         <div class="field">
                             <label for="card_name_input">Cardholder name</label>
-                            <input type="text" id="card_name_input" name="card_name" placeholder="e.g. Juan Dela Cruz" class="input">
+                            <input type="text" id="card_name_input" name="card_name" data-required-when-shown minlength="2" maxlength="100" autocomplete="cc-name" placeholder="e.g. Juan Dela Cruz" value="<?= oldValue($old, 'card_name') ?>" class="input<?= invalidClass($errors, 'card_name') ?>"<?= invalidAttr($errors, 'card_name') ?>>
+                            <?= fieldError($errors, 'card_name') ?>
                         </div>
                         <div class="field">
                             <label for="card_number_input">Card number</label>
-                            <input type="text" name="card_number" id="card_number_input" maxlength="19" placeholder="4532 •••• •••• 8901" class="input" style="letter-spacing:1px;" inputmode="numeric" autocomplete="cc-number">
+                            <input type="text" name="card_number" id="card_number_input" data-required-when-shown maxlength="19" pattern="(?:[0-9] ?){12,18}[0-9]" data-msg-pattern="Please enter a valid card number (13 to 19 digits)." placeholder="4532 •••• •••• 8901" class="input<?= invalidClass($errors, 'card_number') ?>"<?= invalidAttr($errors, 'card_number') ?> style="letter-spacing:1px;" inputmode="numeric" autocomplete="cc-number">
+                            <?= fieldError($errors, 'card_number') ?>
                         </div>
                         <div class="field-row">
                             <div class="field" style="margin-bottom:0;">
                                 <label for="card_expiry_input">Expiry date</label>
-                                <input type="text" name="card_expiry" id="card_expiry_input" maxlength="5" placeholder="MM/YY" class="input" inputmode="numeric" autocomplete="cc-exp">
+                                <input type="text" name="card_expiry" id="card_expiry_input" data-required-when-shown maxlength="5" pattern="(0[1-9]|1[0-2])/[0-9]{2}" data-msg-pattern="Please enter a valid expiry date in MM/YY format." placeholder="MM/YY" class="input<?= invalidClass($errors, 'card_expiry') ?>"<?= invalidAttr($errors, 'card_expiry') ?> inputmode="numeric" autocomplete="cc-exp">
+                                <?= fieldError($errors, 'card_expiry') ?>
                             </div>
                             <div class="field" style="margin-bottom:0;">
                                 <label for="card_cvv_input">CVV / CVC</label>
-                                <input type="password" id="card_cvv_input" name="card_cvv" maxlength="4" placeholder="123" class="input" autocomplete="cc-csc">
+                                <input type="password" id="card_cvv_input" name="card_cvv" data-required-when-shown inputmode="numeric" maxlength="4" pattern="[0-9]{3,4}" data-msg-pattern="Please enter the 3- or 4-digit security code (CVV)." placeholder="123" class="input<?= invalidClass($errors, 'card_cvv') ?>"<?= invalidAttr($errors, 'card_cvv') ?> autocomplete="cc-csc">
+                                <?= fieldError($errors, 'card_cvv') ?>
                             </div>
                         </div>
                     </div>
                 </section>
 
-                <!-- Products Ordered -->
                 <section class="card">
                     <h3 class="panel-title"><i class="fa-solid fa-boxes-packing"></i> Products ordered</h3>
                     <?php foreach ($cartItems as $item): ?>
@@ -424,66 +513,86 @@ if (file_exists('includes/header.php')) {
 
             </div>
 
-            <!-- Right column: loyalty + summary -->
             <div class="stack sticky-col">
 
-                <!-- Loyal Customer Discount -->
                 <section class="card">
-                    <h3 class="panel-title" style="font-size:1.05rem;"><i class="fa-solid fa-award"></i> Loyal customer discount</h3>
+                    <h3 class="panel-title" style="font-size:1.05rem;"><i class="fa-solid fa-tags"></i> Discounts</h3>
 
-                    <?php if ($loyalty['eligible']): ?>
-                        <input type="hidden" name="apply_loyalty_discount" id="applyLoyaltyInput" value="<?= $applyLoyaltyDiscount ? '1' : '0' ?>">
-
+                    <?php if ($loyalDiscountAvailable): ?>
                         <div style="display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .85rem; flex-wrap: wrap;">
-                            <span class="status-pill st-delivered"><i class="fa-solid fa-circle-check"></i> Eligible</span>
-                            <span class="faint" style="font-size: .8rem;"><?= $loyalty['completed'] ?> completed purchase<?= $loyalty['completed'] === 1 ? '' : 's' ?></span>
+                            <span class="status-pill st-delivered"><i class="fa-solid fa-circle-check"></i> Eligible - Loyal Customer</span>
+                            <span class="faint" style="font-size: .8rem;"><?= (int)$checkoutDiscounts['completed'] ?> completed purchase<?= (int)$checkoutDiscounts['completed'] === 1 ? '' : 's' ?></span>
                         </div>
+                    <?php endif; ?>
 
-                        <!-- Shown while the discount is applied -->
-                        <div id="loyaltyAppliedBox" class="alert alert-success" style="flex-direction:column; gap:.2rem; <?= $applyLoyaltyDiscount ? '' : 'display: none;' ?>">
-                            <div style="font-weight: 700;"><i class="fa-solid fa-tag"></i> Loyal Customer Discount applied!</div>
+                    <?php if (!empty($availableDiscounts)): ?>
+                        <div id="discountOptions" role="radiogroup" aria-label="Choose a discount" style="display: flex; flex-direction: column; gap: .6rem; margin-bottom: .85rem;">
+                            <?php foreach ($availableDiscounts as $d): ?>
+                                <label class="pay-option discount-option">
+                                    <input type="radio" name="discount_id" value="<?= (int)$d['id'] ?>" data-amount="<?= htmlspecialchars(number_format($d['amount'], 2, '.', '')) ?>" data-label="<?= htmlspecialchars($d['label']) ?>" data-name="<?= htmlspecialchars($d['name']) ?>" <?= $selectedDiscountId === (string)$d['id'] ? 'checked' : '' ?>>
+                                    <span>
+                                        <b><?= htmlspecialchars($d['name']) ?> <span class="tag"><?= htmlspecialchars($d['value_label']) ?></span></b>
+                                        <?php if (!empty($d['description'])): ?>
+                                            <small><?= htmlspecialchars($d['description']) ?></small>
+                                        <?php endif; ?>
+                                        <small style="color: var(--ok-fg); font-weight: 700;">You save ₱<?= number_format($d['amount'], 2) ?></small>
+                                    </span>
+                                </label>
+                            <?php endforeach; ?>
+                            <label class="pay-option discount-option">
+                                <input type="radio" name="discount_id" value="none" data-amount="0" data-label="" data-name="" <?= $selectedDiscountId === 'none' ? 'checked' : '' ?>>
+                                <span><b>Don't use a discount</b></span>
+                            </label>
+                        </div>
+                        <?= fieldError($errors, 'discount_id') ?>
+
+                        <div id="discountAppliedBox" class="alert alert-success" style="flex-direction:column; gap:.2rem; <?= $previewDiscount > 0 ? '' : 'display: none;' ?>">
+                            <div style="font-weight: 700;"><i class="fa-solid fa-tag"></i> <span id="discountAppliedName"><?= htmlspecialchars($previewName) ?></span> applied!</div>
                             <div style="font-size: .84rem; font-weight:500;">
-                                <?= $loyaltyRateLabel ?> off your ₱<?= number_format($subtotal, 2) ?> subtotal: <strong>-₱<?= number_format($loyaltyDiscountValue, 2) ?></strong>. You save <strong>₱<?= number_format($loyaltyDiscountValue, 2) ?></strong> on this order.
+                                <strong>-₱<span id="discountAppliedAmount"><?= number_format($previewDiscount, 2) ?></span></strong> off your ₱<?= number_format($subtotal, 2) ?> subtotal. You save <strong>₱<span id="discountAppliedSavings"><?= number_format($previewDiscount, 2) ?></span></strong> on this order.
                             </div>
                         </div>
-
-                        <!-- Shown after the customer removes the discount -->
-                        <div id="loyaltyRemovedBox" class="alert alert-warning" style="flex-direction:column; gap:.2rem; <?= $applyLoyaltyDiscount ? 'display: none;' : '' ?>">
+                        <div id="discountRemovedBox" class="alert alert-warning" style="flex-direction:column; gap:.2rem; <?= $previewDiscount > 0 ? 'display: none;' : '' ?>">
                             <div style="font-weight: 700;"><i class="fa-solid fa-circle-info"></i> Discount not applied to this order</div>
                             <div style="font-size: .84rem; font-weight:500;">
-                                You are still a Loyal Customer. You can re-apply it now or use it on future orders.
+                                Your eligibility is not affected. You can choose a discount above or use it on future orders.
                             </div>
                         </div>
 
-                        <button type="button" id="removeLoyaltyBtn" class="btn btn-secondary btn-block" onclick="setLoyaltyDiscount(false)" style="<?= $applyLoyaltyDiscount ? '' : 'display: none;' ?>">
-                            <i class="fa-solid fa-xmark"></i> Remove discount
-                        </button>
-                        <button type="button" id="applyLoyaltyBtn" class="btn btn-primary btn-block" onclick="setLoyaltyDiscount(true)" style="<?= $applyLoyaltyDiscount ? 'display: none;' : '' ?>">
-                            <i class="fa-solid fa-tag"></i> Apply <?= $loyaltyRateLabel ?> discount
-                        </button>
-
-                        <p class="faint" style="font-size: .76rem; margin-top: .75rem;">
-                            Applied automatically, once per order. Cannot be combined with other promotional discounts.
+                        <p class="faint" style="font-size: .76rem;">
+                            The best available discount is applied automatically. Only one discount can be used per order.
                         </p>
                     <?php else: ?>
-                        <span class="status-pill st-pending" style="margin-bottom:.8rem;"><i class="fa-solid fa-hourglass-half"></i> Not yet eligible</span>
-                        <p class="muted" style="font-size: .88rem;">
-                            You have <strong><?= $loyalty['completed'] ?> of <?= $loyalty['required'] ?></strong> completed purchases.
-                            Complete <strong><?= $loyalty['remaining'] ?> more</strong> to unlock <?= $loyaltyRateLabel ?> off every order.
-                        </p>
-                        <div class="loyalty-bar"><div style="width: <?= min(100, round($loyalty['completed'] / max(1, $loyalty['required']) * 100)) ?>%;"></div></div>
-                        <p class="faint" style="font-size: .78rem;">A purchase counts once the order has been delivered.</p>
+                        <p class="muted" style="font-size: .88rem; margin-bottom: .75rem;">No discounts are available for this order.</p>
+                        <?= fieldError($errors, 'discount_id') ?>
                     <?php endif; ?>
+
+                    <?php foreach ($checkoutDiscounts['locked'] as $locked): ?>
+                        <div style="border-top: 1px dashed var(--line); padding-top: .85rem; margin-top: .85rem;">
+                            <span class="status-pill st-pending" style="margin-bottom:.6rem;"><i class="fa-solid fa-hourglass-half"></i> Not yet eligible</span>
+                            <?php if (isset($locked['remaining_orders'])): ?>
+                                <p class="muted" style="font-size: .88rem;">
+                                    You have <strong><?= (int)$checkoutDiscounts['completed'] ?> of <?= (int)$locked['min_completed_orders'] ?></strong> completed purchases.
+                                    Complete <strong><?= (int)$locked['remaining_orders'] ?> more</strong> to unlock <?= htmlspecialchars($locked['name']) ?> (<?= htmlspecialchars($locked['value_label']) ?>).
+                                </p>
+                                <div class="loyalty-bar"><div style="width: <?= min(100, round($checkoutDiscounts['completed'] / max(1, (int)$locked['min_completed_orders']) * 100)) ?>%;"></div></div>
+                                <p class="faint" style="font-size: .78rem;">A purchase counts once the order has been delivered.</p>
+                            <?php else: ?>
+                                <p class="muted" style="font-size: .88rem;">
+                                    Spend <strong>₱<?= number_format($locked['remaining_amount'], 2) ?> more</strong> to unlock <?= htmlspecialchars($locked['name']) ?> (<?= htmlspecialchars($locked['value_label']) ?>).
+                                </p>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
                 </section>
 
-                <!-- Payment Summary Box -->
                 <section class="card">
                     <h3 class="panel-title" style="font-size:1.05rem;"><i class="fa-solid fa-receipt"></i> Payment summary</h3>
 
                     <div class="sum-line"><span>Product subtotal</span><b>₱<?= number_format($subtotal, 2) ?></b></div>
 
                     <div id="discountRow" class="sum-line discount" style="display: <?= $previewDiscount > 0 ? 'flex' : 'none' ?>;">
-                        <span>Loyal Customer Discount (<?= $loyaltyRateLabel ?>)</span>
+                        <span id="discountLabel"><?= htmlspecialchars($previewLabel) ?></span>
                         <b>-₱<span id="displayDiscount"><?= number_format($previewDiscount, 2) ?></span></b>
                     </div>
 
@@ -518,23 +627,19 @@ if (file_exists('includes/header.php')) {
 const baseSubtotal = <?= json_encode($subtotal) ?>;
 const shippingCost = <?= json_encode($shippingCost) ?>;
 const taxRate = <?= json_encode($taxRate) ?>;
-const loyaltyDiscountRate = <?= json_encode($loyaltyDiscountRate) ?>;
-const isLoyalCustomer = <?= json_encode($loyalty['eligible']) ?>;
-
 function formatPeso(value) {
     return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function isLoyaltyApplied() {
-    const input = document.getElementById('applyLoyaltyInput');
-    return isLoyalCustomer && input !== null && input.value === '1';
+function selectedDiscount() {
+    const radio = document.querySelector('input[name="discount_id"]:checked');
+    if (!radio) return { amount: 0, label: '', name: '' };
+    return { amount: parseFloat(radio.dataset.amount) || 0, label: radio.dataset.label || '', name: radio.dataset.name || '' };
 }
 
 function calculateTotal() {
-    let discount = 0;
-    if (isLoyaltyApplied()) {
-        discount = Math.round(baseSubtotal * (loyaltyDiscountRate / 100) * 100) / 100;
-    }
+    const selected = selectedDiscount();
+    const discount = Math.min(selected.amount, baseSubtotal);
     const discountedSub = baseSubtotal - discount;
     const tax = discountedSub * (taxRate / 100);
     const grandTotal = discountedSub + tax + shippingCost;
@@ -543,21 +648,28 @@ function calculateTotal() {
     document.getElementById('displayTax').innerText = formatPeso(tax);
     document.getElementById('displayGrandTotal').innerText = formatPeso(grandTotal);
     document.getElementById('displaySavings').innerText = formatPeso(discount);
+    document.getElementById('discountLabel').innerText = selected.label;
     document.getElementById('discountRow').style.display = discount > 0 ? 'flex' : 'none';
     document.getElementById('savingsNote').style.display = discount > 0 ? 'block' : 'none';
+
+    const applied = document.getElementById('discountAppliedBox');
+    const removed = document.getElementById('discountRemovedBox');
+    if (applied && removed) {
+        applied.style.display = discount > 0 ? 'flex' : 'none';
+        removed.style.display = discount > 0 ? 'none' : 'flex';
+        document.getElementById('discountAppliedName').innerText = selected.name;
+        document.getElementById('discountAppliedAmount').innerText = formatPeso(discount);
+        document.getElementById('discountAppliedSavings').innerText = formatPeso(discount);
+    }
+    document.querySelectorAll('.discount-option').forEach(label => {
+        const r = label.querySelector('input');
+        label.classList.toggle('active-payment', !!(r && r.checked));
+    });
 }
 
-// Apply / remove the Loyal Customer Discount for this order only (loyalty status is unaffected)
-function setLoyaltyDiscount(apply) {
-    const input = document.getElementById('applyLoyaltyInput');
-    if (!isLoyalCustomer || !input) return;
-    input.value = apply ? '1' : '0';
-    document.getElementById('loyaltyAppliedBox').style.display = apply ? 'block' : 'none';
-    document.getElementById('loyaltyRemovedBox').style.display = apply ? 'none' : 'block';
-    document.getElementById('removeLoyaltyBtn').style.display = apply ? 'flex' : 'none';
-    document.getElementById('applyLoyaltyBtn').style.display = apply ? 'none' : 'flex';
-    calculateTotal();
-}
+document.querySelectorAll('input[name="discount_id"]').forEach(radio => {
+    radio.addEventListener('change', calculateTotal);
+});
 
 function togglePaymentSections() {
     const paymentRadios = document.querySelectorAll('input[name="payment_method"]');
@@ -581,6 +693,8 @@ function togglePaymentSections() {
                 gcashSection.style.display = 'none';
                 cardSection.style.display = 'none';
             }
+            gcashSection.querySelectorAll('[data-required-when-shown]').forEach(el => { el.required = gcashSection.style.display === 'block'; });
+            cardSection.querySelectorAll('[data-required-when-shown]').forEach(el => { el.required = cardSection.style.display === 'block'; });
         } else {
             parentLabel.classList.remove('active-payment');
         }
@@ -619,7 +733,6 @@ document.addEventListener('DOMContentLoaded', () => {
 </script>
 
 <script>
-/* Receipt dropzone: visual layer only. The real <input type="file" name="payment_receipt"> is untouched. */
 (function () {
     const input = document.getElementById('payment_receipt_input');
     const zone = document.getElementById('receiptDropzone');

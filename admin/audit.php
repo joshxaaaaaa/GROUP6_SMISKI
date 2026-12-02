@@ -15,24 +15,50 @@ $actionsList = [
     'CUSTOMER_LOGOUT',
     'CUSTOMER_REGISTER',
     'CUSTOMER_UPDATED',
+    'DISCOUNT_CREATED',
+    'DISCOUNT_DELETED',
+    'DISCOUNT_STATUS_CHANGED',
+    'DISCOUNT_UPDATED',
+    'LOGIN_FAILED',
     'MESSAGE_DELETED',
     'MESSAGE_REPLIED',
     'ORDER_DELETED',
     'ORDER_PLACED',
     'ORDER_STATUS_UPDATED',
+    'PASSWORD_CHANGED',
+    'PASSWORD_CHANGE_FAILED',
     'PRODUCT_ADDED',
     'PRODUCT_DEACTIVATED',
     'PRODUCT_DELETED',
-    'PRODUCT_UPDATED'
+    'PRODUCT_UPDATED',
+    'PROFILE_UPDATED',
+    'REVIEW_MODERATED',
+    'REVIEW_REMOVED',
+    'REVIEW_RESTORED',
+    'REVIEW_SUBMITTED'
 ];
+
+$filterNotice = '';
 
 $selectedActions = $_GET['actions'] ?? [];
 if (!is_array($selectedActions)) {
     $selectedActions = [$selectedActions];
 }
-$selectedActions = array_filter($selectedActions);
+$requestedActions = array_filter($selectedActions, 'is_string');
+$selectedActions = array_values(array_intersect($requestedActions, $actionsList));
+if (count($selectedActions) !== count(array_filter($requestedActions))) {
+    $filterNotice = 'Some selected action filters were not recognised and have been ignored.';
+}
 
-$search = trim($_GET['search'] ?? '');
+$rawSearch = $_GET['search'] ?? '';
+$search = is_string($rawSearch) ? trim(preg_replace('/[\x00-\x1F\x7F]/u', '', $rawSearch)) : '';
+if (!is_string($rawSearch) || !mb_check_encoding($search, 'UTF-8')) {
+    $search = '';
+    $filterNotice = 'The search keyword could not be processed. Please try a different keyword.';
+} elseif (mb_strlen($search, 'UTF-8') > 100) {
+    $search = mb_substr($search, 0, 100, 'UTF-8');
+    $filterNotice = 'Search keywords are limited to 100 characters, so your search was shortened.';
+}
 
 $sql = "
     SELECT a.*, u.full_name, u.email, u.role
@@ -43,11 +69,12 @@ $sql = "
 $params = [];
 
 if (!empty($search)) {
+    $like = '%' . addcslashes($search, '%_\\') . '%';
     $sql .= " AND (a.action LIKE ? OR a.description LIKE ? OR u.full_name LIKE ? OR u.email LIKE ?)";
-    $params[] = "%$search%";
-    $params[] = "%$search%";
-    $params[] = "%$search%";
-    $params[] = "%$search%";
+    $params[] = $like;
+    $params[] = $like;
+    $params[] = $like;
+    $params[] = $like;
 }
 
 if (!empty($selectedActions)) {
@@ -67,7 +94,6 @@ $logs = $stmt->fetchAll();
 require_once __DIR__ . '/includes/header.php';
 ?>
 <?php
-    // Presentation-only: colour an action label by its meaning
     $actionPill = function ($action) {
         $a = strtoupper($action);
         if (preg_match('/DELETE|REJECT|CANCEL|DEACTIVAT/', $a)) return 'pill-bad';
@@ -84,9 +110,10 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
+<?= alertBox('info', $filterNotice) ?>
+
 <div class="filter-layout">
 
-    <!-- Filters -->
     <aside class="a-card">
         <h3 class="a-title"><i class="fa-solid fa-filter"></i> Filter logs</h3>
         <form method="GET" action="audit.php">
@@ -94,7 +121,7 @@ require_once __DIR__ . '/includes/header.php';
                 <label for="audit_search">Search logs</label>
                 <div class="input-icon">
                     <i class="fa-solid fa-search"></i>
-                    <input type="text" id="audit_search" name="search" value="<?= htmlspecialchars($search) ?>" placeholder="Search keyword..." class="input">
+                    <input id="audit_search" type="text" name="search" maxlength="100" value="<?= htmlspecialchars($search) ?>" placeholder="Search keyword..." class="input">
                 </div>
             </div>
 
@@ -121,7 +148,6 @@ require_once __DIR__ . '/includes/header.php';
         </form>
     </aside>
 
-    <!-- Logs -->
     <section class="a-card flush">
         <div style="padding: 1rem 1.25rem; border-bottom: 1px solid var(--line);">
             <h3 class="a-title" style="margin:0;">
@@ -160,7 +186,7 @@ require_once __DIR__ . '/includes/header.php';
                                 <td class="muted mono"><?= htmlspecialchars($log['ip_address'] ?? '127.0.0.1') ?></td>
                                 <td class="muted" style="white-space:nowrap;"><?= date('M d, Y h:i:s A', strtotime($log['created_at'])) ?></td>
                                 <td>
-                                    <button onclick='openLogModal(<?= htmlspecialchars(json_encode($log), ENT_QUOTES, "UTF-8") ?>)' class="btn btn-secondary btn-sm" title="View Details">
+                                    <button onclick='openLogModal(<?= jsonAttr($log) ?>)' class="btn btn-secondary btn-sm" title="View Details">
                                         <i class="fa-solid fa-eye"></i> View
                                     </button>
                                 </td>
@@ -173,7 +199,6 @@ require_once __DIR__ . '/includes/header.php';
     </section>
 </div>
 
-<!-- Modal Dialog -->
 <div class="modal-overlay" id="logModal" style="display: none;" onclick="if (event.target === this) closeLogModal()">
     <div class="modal-card">
         <button onclick="closeLogModal()" class="modal-close" aria-label="Close">&times;</button>

@@ -2,11 +2,9 @@
 require_once __DIR__ . '/../config/db.php';
 $db = getDB();
 
-// Kunin ang mga random na produkto para sa featured list
 $stmt = $db->query("SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON p.category_id = c.id WHERE p.status = 'active' ORDER BY RAND() LIMIT 8");
 $featuredProducts = $stmt->fetchAll();
 
-// Kunin ang mga active categories at isabay ang pagkuha ng isang product image mula sa category na yon para sa Explore by Series
 $catStmt = $db->query("
     SELECT c.*, 
            (SELECT p.image FROM products p WHERE p.category_id = c.id AND p.status = 'active' AND p.image != '' LIMIT 1) AS sample_image
@@ -19,7 +17,6 @@ $categories = $catStmt->fetchAll();
 require_once __DIR__ . '/includes/header.php';
 ?>
 <?php
-    // Presentation helpers (no queries): hero figure images come from the featured products already loaded above
     $heroImgs = [];
     foreach ($featuredProducts as $fp) {
         if (!empty($fp['image'])) { $heroImgs[] = ['image' => $fp['image'], 'name' => $fp['name']]; }
@@ -30,11 +27,9 @@ require_once __DIR__ . '/includes/header.php';
 ?>
 <div class="container">
 
-    <!-- HERO CAROUSEL -->
     <section class="hero" aria-roledescription="carousel" aria-label="Featured collections">
         <div class="carousel-track" id="carouselTrack">
 
-            <!-- Slide 1 -->
             <div class="carousel-slide">
                 <div class="hero-copy">
                     <span class="hero-kicker"><i class="fa-solid fa-star"></i> Featured collection</span>
@@ -52,7 +47,6 @@ require_once __DIR__ . '/includes/header.php';
                 </div>
             </div>
 
-            <!-- Slide 2 -->
             <div class="carousel-slide">
                 <div class="hero-copy">
                     <span class="hero-kicker"><i class="fa-solid fa-box-open"></i> No blind box gambles</span>
@@ -70,7 +64,6 @@ require_once __DIR__ . '/includes/header.php';
                 </div>
             </div>
 
-            <!-- Slide 3 -->
             <div class="carousel-slide">
                 <div class="hero-copy">
                     <span class="hero-kicker"><i class="fa-solid fa-lightbulb"></i> Glow-in-the-dark</span>
@@ -90,7 +83,6 @@ require_once __DIR__ . '/includes/header.php';
 
         </div>
 
-        <!-- Carousel Navigation Dots -->
         <div class="carousel-dots" id="carouselDots">
             <span class="dot active" onclick="currentSlide(0)"></span>
             <span class="dot" onclick="currentSlide(1)"></span>
@@ -98,7 +90,6 @@ require_once __DIR__ . '/includes/header.php';
         </div>
     </section>
 
-    <!-- SCRIPT PARA SA CAROUSEL AUTO-SLIDE -->
     <script>
         let slideIndex = 0;
         const slides = document.querySelectorAll('.carousel-slide');
@@ -132,7 +123,6 @@ require_once __DIR__ . '/includes/header.php';
         slideInterval = setInterval(nextSlide, 5000);
     </script>
 
-    <!-- WHY COLLECT SMISKIS -->
     <section class="section">
         <div class="perk-grid">
             <div class="card perk">
@@ -159,7 +149,6 @@ require_once __DIR__ . '/includes/header.php';
         </div>
     </section>
 
-    <!-- EXPLORE BY SERIES -->
     <?php if (!empty($categories)): ?>
     <section class="section">
         <div class="section-head">
@@ -190,7 +179,6 @@ require_once __DIR__ . '/includes/header.php';
     </section>
     <?php endif; ?>
 
-    <!-- FEATURED PRODUCTS -->
     <section class="section" style="margin-bottom: 0;">
         <div class="section-head">
             <div>
@@ -215,7 +203,6 @@ require_once __DIR__ . '/includes/header.php';
                         )
                     );
 
-                    // Presentation-only stock label
                     $stockQty = (int)($product['stock_quantity'] ?? 0);
                     if ($stockQty <= 0)      { $stockClass = 'out'; $stockLabel = 'Sold out'; }
                     elseif ($stockQty <= 5)  { $stockClass = 'low'; $stockLabel = 'Low stock'; }

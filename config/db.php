@@ -2,11 +2,22 @@
 
 
 if (session_status() === PHP_SESSION_NONE) {
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path'     => '/',
+        'secure'   => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+    ini_set('session.use_strict_mode', '1');
     session_start();
 }
 
+require_once __DIR__ . '/validation.php';
+require_once __DIR__ . '/store.php';
+
 define('DB_HOST', 'localhost');
-define('DB_PORT', '3306');
+define('DB_PORT', '');
 define('DB_USER', 'root');
 define('DB_PASS', '');
 define('DB_NAME', 'ecommerce_activity_db');
@@ -24,7 +35,12 @@ function getDB() {
             ];
             $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
         } catch (PDOException $e) {
-            die("Database Connection Error: " . $e->getMessage());
+            logAppError('Database connection failed', $e);
+            if (isAjaxRequest()) {
+                jsonResponse(503, ['success' => false, 'message' => MSG_SERVER_ERROR]);
+            }
+            renderErrorPage(503, MSG_SERVER_ERROR);
+            exit;
         }
     }
     return $pdo;
@@ -38,7 +54,7 @@ function logActivity($userId, $action, $description) {
         $stmt = $db->prepare("INSERT INTO activity_logs (user_id, action, description, ip_address) VALUES (?, ?, ?, ?)");
         $stmt->execute([$userId, $action, $description, $ip]);
     } catch (Exception $e) {
-        
+        logAppError('Activity log write failed', $e);
     }
 }
 
@@ -58,19 +74,11 @@ function sanitize($data) {
 }
 
 
-/* ------------------------------------------------------------------
- * Phone number validation (numbers only, 7-15 digits)
- * ------------------------------------------------------------------ */
 function isValidPhone($phone) {
     return is_string($phone) && preg_match('/^[0-9]{7,15}$/', $phone) === 1;
 }
 
 
-/* ------------------------------------------------------------------
- * One-time form tokens (prevents duplicate submissions on refresh /
- * double click). Several tokens per form are kept so multiple open
- * tabs still work.
- * ------------------------------------------------------------------ */
 function generateFormToken($form) {
     $token = bin2hex(random_bytes(16));
     if (!isset($_SESSION['form_tokens'][$form]) || !is_array($_SESSION['form_tokens'][$form])) {
@@ -97,12 +105,6 @@ function consumeFormToken($form, $token) {
 }
 
 
-/* ------------------------------------------------------------------
- * Persistent shopping cart
- * The working cart stays in $_SESSION['cart'] ([product_id => qty]).
- * For logged-in customers it is also saved in the cart_items table so
- * it survives logout / re-login and new sessions.
- * ------------------------------------------------------------------ */
 function ensureCartTable() {
     static $ready = false;
     if ($ready) {
@@ -171,10 +173,6 @@ function saveCart($userId, array $cart) {
     }
 }
 
-/**
- * Loads the logged-in customer's saved cart into the session.
- * The first time after login, any items added as a guest are merged in.
- */
 function syncCustomerCart() {
     static $syncedThisRequest = false;
     if (!isset($_SESSION['cart']) || !is_array($_SESSION['cart'])) {
@@ -189,7 +187,6 @@ function syncCustomerCart() {
         $saved = loadSavedCart($userId);
 
         if (($_SESSION['cart_synced_for'] ?? null) !== $userId) {
-            // First sync for this login: merge guest cart into the saved cart
             $guestCart = $_SESSION['cart'];
             foreach ($guestCart as $productId => $qty) {
                 $productId = (int)$productId;
@@ -208,11 +205,9 @@ function syncCustomerCart() {
         $_SESSION['cart'] = $saved;
         $syncedThisRequest = true;
     } catch (Exception $e) {
-        // Database unavailable: keep using the session cart
     }
 }
 
-/** Saves the current session cart for the logged-in customer. */
 function persistCart() {
     if (!isCartCustomer()) {
         return;
@@ -221,6 +216,7 @@ function persistCart() {
         ensureCartTable();
         saveCart((int)$_SESSION['user_id'], $_SESSION['cart'] ?? []);
     } catch (Exception $e) {
-        // Keep the session cart even if saving fails
     }
 }
+
+enforceCsrfOnPost();

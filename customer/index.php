@@ -3,63 +3,83 @@ require_once __DIR__ . '/../config/db.php';
 
 $db = getDB();
 
-// Flash messages from the Contact Us form (Post/Redirect/Get)
 $contactSuccess = $_SESSION['contact_flash_success'] ?? '';
 $contactError = $_SESSION['contact_flash_error'] ?? '';
 unset($_SESSION['contact_flash_success'], $_SESSION['contact_flash_error']);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submit_contact') {
-    $name = sanitize($_POST['name'] ?? '');
-    $email = sanitize($_POST['email'] ?? '');
-    $subject = sanitize($_POST['subject'] ?? '');
-    $message = sanitize($_POST['message'] ?? '');
+$contactFormState = takeFormState('contact');
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submit_contact') {
     if (isAdminLoggedIn()) {
-        $_SESSION['contact_flash_error'] = 'The contact form is disabled in Admin mode.';
-    } elseif (empty($name) || empty($email) || empty($subject) || empty($message)) {
-        $_SESSION['contact_flash_error'] = 'Please fill in all fields of the Contact Us form.';
-    } elseif (!filter_var(html_entity_decode($email, ENT_QUOTES, 'UTF-8'), FILTER_VALIDATE_EMAIL)) {
-        $_SESSION['contact_flash_error'] = 'Please enter a valid email address.';
-    } elseif (!consumeFormToken('contact_form', $_POST['form_token'] ?? '')) {
-        // Same form submitted again (refresh / double click): don't save a duplicate
-        $_SESSION['contact_flash_error'] = 'This message was already submitted.';
+        $_SESSION['contact_flash_error'] = MSG_UNAUTHORIZED . ' The contact form is disabled in Admin mode.';
     } else {
-        $userId = $_SESSION['user_id'] ?? null;
-        try {
+        $accountEmail = isCustomerLoggedIn() ? ($_SESSION['user_email'] ?? null) : null;
+        [$values, $errors] = validateSupportMessage($_POST, $accountEmail);
+
+        if ($errors) {
+            setFormState('contact', $errors, $values);
+            $_SESSION['contact_flash_error'] = 'Your message was not sent. ' . MSG_FORM_ERRORS;
+        } elseif (isMessageRateLimited($values['email'])) {
+            setFormState('contact', [], $values);
+            $_SESSION['contact_flash_error'] = MSG_RATE_LIMITED;
+        } elseif (!consumeFormToken('contact_form', $_POST['form_token'] ?? '')) {
+            $_SESSION['contact_flash_error'] = MSG_DUPLICATE;
+        } else {
             try {
-                $stmt = $db->prepare("INSERT INTO contact_messages (user_id, name, email, subject, message) VALUES (?, ?, ?, ?, ?)");
-                $stmt->execute([$userId, $name, $email, $subject, $message]);
+                saveSupportMessage($values);
+                $_SESSION['contact_flash_success'] = 'Thank you! Your message has been sent successfully. <a href="messages.php">Click here to track support replies</a>.';
             } catch (Exception $e) {
-                $stmt = $db->prepare("INSERT INTO contact_messages (name, email, subject, message) VALUES (?, ?, ?, ?)");
-                $stmt->execute([$name, $email, $subject, $message]);
+                setFormState('contact', [], $values);
+                $_SESSION['contact_flash_error'] = safeErrorMessage($e, 'Contact form save failed');
             }
-            $_SESSION['contact_flash_success'] = 'Thank you! Your message has been sent successfully. <a href="messages.php" style="color:#064e3b; font-weight:700; text-decoration:underline; text-shadow: 0 0 6px rgba(74,222,128,0.5);">Click here to track support replies</a>.';
-        } catch (Exception $e) {
-            $_SESSION['contact_flash_error'] = 'Failed to send your message. Please try again.';
         }
     }
 
-    // Redirect so refreshing the page does not resubmit the form
-    header("Location: index.php");
+    header("Location: index.php", true, 303);
     exit;
 }
 
-// Categories sorted strictly A-Z (Case-insensitive using LOWER)
 $catStmt = $db->query("SELECT * FROM categories WHERE status = 'active' ORDER BY LOWER(name) ASC");
 $categories = $catStmt->fetchAll();
 
-$search = sanitize($_GET['search'] ?? '');
-$selectedCategory = intval($_GET['category'] ?? 0);
-$priceSort = sanitize($_GET['price_sort'] ?? '');
-$stockStatus = sanitize($_GET['stock_status'] ?? '');
+$filterNotice = '';
+$rawSearch = $_GET['search'] ?? '';
+$search = is_string($rawSearch) ? trim(preg_replace('/[\x00-\x1F\x7F]/u', '', $rawSearch)) : '';
+if (!is_string($rawSearch) || !mb_check_encoding($search, 'UTF-8')) {
+    $search = '';
+    $filterNotice = 'Your search could not be processed. Please try a different keyword.';
+} elseif (mb_strlen($search, 'UTF-8') > 100) {
+    $search = mb_substr($search, 0, 100, 'UTF-8');
+    $filterNotice = 'Search keywords are limited to 100 characters, so your search was shortened.';
+}
+
+$validCategoryIds = array_map('intval', array_column($categories, 'id'));
+$rawCategory = $_GET['category'] ?? '';
+$selectedCategory = 0;
+if (is_string($rawCategory) && $rawCategory !== '' && $rawCategory !== '0') {
+    if (ctype_digit($rawCategory) && in_array((int)$rawCategory, $validCategoryIds, true)) {
+        $selectedCategory = (int)$rawCategory;
+    } else {
+        $filterNotice = 'The selected category does not exist, so all categories are shown.';
+    }
+}
+
+$rawPriceSort = $_GET['price_sort'] ?? '';
+$priceSort = (is_string($rawPriceSort) && in_array($rawPriceSort, ['', 'low_high', 'high_low'], true)) ? $rawPriceSort : '';
+$rawStockStatus = $_GET['stock_status'] ?? '';
+$stockStatus = (is_string($rawStockStatus) && in_array($rawStockStatus, ['', 'in_stock', 'out_of_stock'], true)) ? $rawStockStatus : '';
+if ($priceSort !== $rawPriceSort || $stockStatus !== $rawStockStatus) {
+    $filterNotice = 'Some filter options were invalid and have been reset.';
+}
 
 $sql = "SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON p.category_id = c.id WHERE p.status = 'active'";
 $params = [];
 
 if (!empty($search)) {
+    $like = '%' . addcslashes($search, '%_\\') . '%';
     $sql .= " AND (p.name LIKE ? OR p.description LIKE ?)";
-    $params[] = "%$search%";
-    $params[] = "%$search%";
+    $params[] = $like;
+    $params[] = $like;
 }
 
 if ($selectedCategory > 0) {
@@ -73,13 +93,12 @@ if ($stockStatus === 'in_stock') {
     $sql .= " AND p.stock_quantity <= 0";
 }
 
-// Price Sorting (Lowest to Highest / Highest to Lowest)
 if ($priceSort === 'low_high') {
     $sql .= " ORDER BY p.price ASC";
 } elseif ($priceSort === 'high_low') {
     $sql .= " ORDER BY p.price DESC";
 } else {
-    $sql .= " ORDER BY p.created_at DESC"; // Default fallback sorting
+    $sql .= " ORDER BY p.created_at DESC";
 }
 
 $stmt = $db->prepare($sql);
@@ -89,7 +108,6 @@ $products = $stmt->fetchAll();
 require_once __DIR__ . '/includes/header.php';
 ?>
 <?php
-    // Presentation-only: build pill links that keep the other active filters
     $pillHref = function ($catId) {
         $q = [
             'search'       => $_GET['search'] ?? '',
@@ -118,6 +136,8 @@ require_once __DIR__ . '/includes/header.php';
         </div>
     <?php endif; ?>
 
+    <?= alertBox('info', $filterNotice) ?>
+
     <div class="page-head">
         <div>
             <h1>All figures</h1>
@@ -125,7 +145,6 @@ require_once __DIR__ . '/includes/header.php';
         </div>
     </div>
 
-    <!-- SERIES FILTER PILLS -->
     <nav class="pill-row" aria-label="Filter by series">
         <a href="<?= htmlspecialchars($pillHref(0)) ?>" class="pill <?= $selectedCategory === 0 ? 'active' : '' ?>">All series</a>
         <?php foreach ($categories as $cat): ?>
@@ -133,11 +152,10 @@ require_once __DIR__ . '/includes/header.php';
         <?php endforeach; ?>
     </nav>
 
-    <!-- FILTER BAR -->
     <form method="GET" action="index.php" class="card toolbar" style="margin: .5rem 0 1.75rem;">
         <div class="field-search">
             <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="text" name="search" value="<?= htmlspecialchars($search) ?>" placeholder="Search product name..." class="input" aria-label="Search products">
+            <input type="text" name="search" maxlength="100" value="<?= htmlspecialchars($search) ?>" placeholder="Search product name..." class="input" aria-label="Search products">
         </div>
 
         <select name="category" class="select" aria-label="Series">
@@ -167,7 +185,6 @@ require_once __DIR__ . '/includes/header.php';
         <?php endif; ?>
     </form>
 
-    <!-- PRODUCTS GRID -->
     <?php if (empty($products)): ?>
         <div class="card empty-state">
             <div class="es-icon"><i class="fa-solid fa-box-open"></i></div>
@@ -191,7 +208,6 @@ require_once __DIR__ . '/includes/header.php';
                         )
                     );
 
-                    // Presentation-only stock label
                     $stockQty = (int)$product['stock_quantity'];
                     if ($stockQty <= 0)      { $stockClass = 'out'; $stockLabel = 'Sold out'; }
                     elseif ($stockQty <= 5)  { $stockClass = 'low'; $stockLabel = 'Low stock · ' . $stockQty . ' left'; }
@@ -214,7 +230,7 @@ require_once __DIR__ . '/includes/header.php';
 
                         <h4><a href="product.php?id=<?= $product['id'] ?>"><?= htmlspecialchars($product['name']) ?></a></h4>
 
-                        <p class="pc-desc"><?= htmlspecialchars($product['description']) ?></p>
+                        <p class="pc-desc"><?= htmlspecialchars($product['description'] ?? '') ?></p>
 
                         <div class="pc-bottom">
                             <div class="pc-price-row">
