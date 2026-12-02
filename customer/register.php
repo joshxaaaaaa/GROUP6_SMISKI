@@ -14,22 +14,41 @@ $success = '';
 $errors = [];
 $old = [];
 
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $v = new Validator($_POST);
+
     $name = $v->personName('name');
     $email = $v->email('email');
     $password = $v->newPassword('password');
     $v->confirmation('password_confirm', $password);
     $phone = $v->phone('phone');
-    $address = $v->text('address', ['required' => true, 'min' => 5, 'max' => 500, 'multiline' => true,
-        'minMessage' => 'Please enter your complete delivery address (at least 5 characters).']);
+
+    $address = $v->text('address', [
+        'required' => true,
+        'min' => 5,
+        'max' => 500,
+        'multiline' => true,
+        'minMessage' => 'Please enter your complete delivery address (at least 5 characters).'
+    ]);
+
     $errors = $v->errors();
-    $old = ['name' => $name, 'email' => $email, 'phone' => $phone, 'address' => $address];
+
+    $old = [
+        'name' => $name,
+        'email' => $email,
+        'phone' => $phone,
+        'address' => $address
+    ];
 
     $db = getDB();
+
     if (empty($errors['email'])) {
-        $stmt = $db->prepare("SELECT id FROM users WHERE email = ?");
+        $stmt = $db->prepare(
+            "SELECT id FROM users WHERE email = ?"
+        );
         $stmt->execute([$email]);
+
         if ($stmt->fetch()) {
             $errors['email'] = MSG_EMAIL_TAKEN;
         }
@@ -37,18 +56,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($errors) {
         http_response_code(422);
-        $error = isset($errors['email']) && $errors['email'] === MSG_EMAIL_TAKEN && count($errors) === 1
+
+        $error = isset($errors['email']) &&
+                 $errors['email'] === MSG_EMAIL_TAKEN &&
+                 count($errors) === 1
             ? MSG_EMAIL_TAKEN . ' Please log in instead or use a different email address.'
             : MSG_FORM_ERRORS;
+
     } else {
-        $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+        $hashedPassword = password_hash(
+            $password,
+            PASSWORD_DEFAULT
+        );
 
         try {
-            $stmt = $db->prepare("INSERT INTO users (full_name, email, password, address, phone, role, status) VALUES (?, ?, ?, ?, ?, 'customer', 'active')");
-            $stmt->execute([$name, $email, $hashedPassword, $address, $phone]);
-            $newUserId = $db->lastInsertId();
+            $stmt = $db->prepare("
+                INSERT INTO users
+                    (full_name, email, password, address, phone,
+                     role, status, email_verified_at)
+                VALUES (?, ?, ?, ?, ?, 'customer', 'inactive', NULL)
+            ");
+
+            $stmt->execute([
+                $name,
+                $email,
+                $hashedPassword,
+                $address,
+                $phone
+            ]);
+
+            $newUserId = (int) $db->lastInsertId();
+
+            $_SESSION['pending_verification_user_id'] = $newUserId;
+            $_SESSION['pending_verification_email'] = $email;
+
+            unset($_SESSION['cart_synced_for']);
+
+            require_once __DIR__ . '/../config/email_verification.php';
+
+            $otpSent = sendVerificationOTP(
+                (int) $newUserId,
+                $email,
+                $name
+            );
+
+            if ($otpSent) {
+                setFlash(
+                    'success',
+                    'A verification code has been sent to your email address.'
+                );
+            } else {
+                setFlash(
+                    'error',
+                    'We could not send your verification code. Please try requesting another code.'
+                );
+            }
+
+            header("Location: verify_otp.php");
+            exit;
+
         } catch (PDOException $e) {
-            $newUserId = false;
             if ($e->getCode() === '23000') {
                 $errors['email'] = MSG_EMAIL_TAKEN;
                 $error = MSG_EMAIL_TAKEN;
@@ -57,29 +124,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = safeErrorMessage($e, 'Registration failed');
                 http_response_code(500);
             }
-        }
-
-        if ($newUserId) {
-                if (function_exists('logActivity')) {
-                    logActivity($newUserId, 'CUSTOMER_REGISTER', 'New customer registered: ' . $email);
-                }
-
-                regenerateSessionAfterLogin();
-                $_SESSION['user_id'] = $newUserId;
-                $_SESSION['user_name'] = $name;
-                $_SESSION['user_email'] = $email;
-                $_SESSION['user_role'] = 'customer';
-                $_SESSION['user_phone'] = $phone;
-                $_SESSION['user_address'] = $address;
-
-                unset($_SESSION['cart_synced_for']);
-                syncCustomerCart();
-
-                $redirect = $_SESSION['redirect_after_login'] ?? 'index.php';
-                unset($_SESSION['redirect_after_login']);
-                setFlash('success', 'Welcome, ' . $name . '! Your account has been created successfully.');
-                header("Location: $redirect");
-                exit;
         }
     }
 }

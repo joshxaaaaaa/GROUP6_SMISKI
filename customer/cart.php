@@ -191,7 +191,7 @@ if (file_exists('includes/header.php')) {
             <h1>Your cart</h1>
             <p>Review your selected figures, then head to checkout when you're ready.</p>
         </div>
-        <a href="home.php" class="btn btn-secondary"><i class="fa-solid fa-arrow-left"></i> Continue shopping</a>
+        <a href="index.php" class="btn btn-secondary"><i class="fa-solid fa-arrow-left"></i> Continue shopping</a>
     </div>
 
     <?php if (!empty($cartError)): ?>
@@ -206,7 +206,7 @@ if (file_exists('includes/header.php')) {
             <div class="es-icon"><i class="fa-solid fa-cart-flatbed"></i></div>
             <h3>Your cart is empty</h3>
             <p>No figures here yet. Pick a series and bring a few friends home.</p>
-            <a href="home.php" class="btn btn-primary btn-lg"><i class="fa-solid fa-store"></i> Browse products</a>
+            <a href="index.php" class="btn btn-primary btn-lg"><i class="fa-solid fa-store"></i> Browse products</a>
         </div>
     <?php else: ?>
         <div class="two-col">

@@ -26,11 +26,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         http_response_code(422);
     } else {
         $db = getDB();
-        $stmt = $db->prepare("SELECT * FROM users WHERE email = ? AND status = 'active'");
+        $stmt = $db->prepare("SELECT * FROM users WHERE email = ? LIMIT 1");
         $stmt->execute([$email]);
         $user = $stmt->fetch();
 
-        if ($user && password_verify($password, $user['password'])) {
+        $passwordIsValid = $user && password_verify($password, $user['password']);
+
+        if (
+            $passwordIsValid &&
+            $user['role'] === 'customer' &&
+            empty($user['email_verified_at'])
+        ) {
+            $_SESSION['pending_verification_user_id'] = (int) $user['id'];
+            $_SESSION['pending_verification_email'] = $user['email'];
+
+            setFlash(
+                'error',
+                'Your email is not verified. Please enter the verification code sent to your email.'
+            );
+
+            header("Location: verify_otp.php");
+            exit;
+        }
+
+        if ($passwordIsValid && $user['status'] === 'active') {
             regenerateSessionAfterLogin();
             if (password_needs_rehash($user['password'], PASSWORD_DEFAULT)) {
                 $db->prepare("UPDATE users SET password = ? WHERE id = ?")->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
@@ -130,6 +149,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <?= fieldError($errors, 'password') ?>
             </div>
 
+            <div style="text-align: right; margin-top: -0.5rem; margin-bottom: 1rem;">
+                <a href="forgot_password.php"
+                style="font-size: 0.8rem; font-weight: 600;">
+                    Forgot Password?
+                </a>
+            </div>
+
             <div style="display: flex; flex-direction: column; gap: .65rem; margin-top: 1.5rem;">
                 <button type="submit" class="btn btn-primary btn-lg btn-block">
                     <i class="fa-solid fa-right-to-bracket"></i> Log in
@@ -139,7 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </a>
             </div>
 
-            <div class="auth-links">
+            <div class="auth-links" style="justify-content: flex-end;">
                 <a href="../admin/login.php"><i class="fa-solid fa-user-shield"></i> Admin portal</a>
             </div>
         </form>
