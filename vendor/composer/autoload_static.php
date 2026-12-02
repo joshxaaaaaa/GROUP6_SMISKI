@@ -9,6 +9,7 @@ class ComposerStaticInitac2d307f4ed514763a8119f3523066bb
     public static $files = array (
         '0174385c3be07e86008907d06ee66531' => __DIR__ . '/..' . '/sabberworm/php-css-parser/src/Rule/Rule.php',
         '98aea6e41b9cb79b379b10f37ba1f0b7' => __DIR__ . '/..' . '/sabberworm/php-css-parser/src/RuleSet/RuleContainer.php',
+        '9e4824c5afbdc1482b6025ce3d4dfde8' => __DIR__ . '/..' . '/league/csv/src/functions_include.php',
     );
 
     public static $prefixLengthsPsr4 = array (
@@ -24,6 +25,10 @@ class ComposerStaticInitac2d307f4ed514763a8119f3523066bb
         'M' =>
         array (
             'Masterminds\\' => 12,
+        ),
+        'L' =>
+        array (
+            'League\\Csv\\' => 11,
         ),
         'F' =>
         array (
@@ -52,6 +57,10 @@ class ComposerStaticInitac2d307f4ed514763a8119f3523066bb
         array (
             0 => __DIR__ . '/..' . '/masterminds/html5/src',
         ),
+        'League\\Csv\\' =>
+        array (
+            0 => __DIR__ . '/..' . '/league/csv/src',
+        ),
         'FontLib\\' =>
         array (
             0 => __DIR__ . '/..' . '/dompdf/php-font-lib/src/FontLib',
@@ -65,6 +74,7 @@ class ComposerStaticInitac2d307f4ed514763a8119f3523066bb
     public static $classMap = array (
         'Composer\\InstalledVersions' => __DIR__ . '/..' . '/composer/InstalledVersions.php',
         'Dompdf\\Cpdf' => __DIR__ . '/..' . '/dompdf/dompdf/lib/Cpdf.php',
+        'SortDirection' => __DIR__ . '/..' . '/league/csv/polyfill/SortDirection.php',
     );
 
     public static function getInitializer(ClassLoader $loader)

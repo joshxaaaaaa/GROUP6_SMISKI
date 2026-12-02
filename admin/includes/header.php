@@ -132,6 +132,7 @@ if (!isAdminLoggedIn() && basename($_SERVER['PHP_SELF']) !== 'login.php') {
                             case 'reports.php': echo '<i class="fa-solid fa-chart-line"></i> Reports &amp; Analytics'; break;
                             case 'inventory.php': echo '<i class="fa-solid fa-boxes-stacked"></i> Inventory'; break;
                             case 'customers.php': echo '<i class="fa-solid fa-users"></i> Customer Accounts'; break;
+                            case 'customer_consents.php': echo '<i class="fa-solid fa-file-shield"></i> Consent History'; break;
                             case 'orders.php': echo '<i class="fa-solid fa-receipt"></i> Orders'; break;
                             case 'audit.php': echo '<i class="fa-solid fa-list-check"></i> Audit Logs'; break;
                             case 'messages.php': echo '<i class="fa-solid fa-comments"></i> Customer Inquiries'; break;

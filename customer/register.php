@@ -3,126 +3,212 @@ error_reporting(E_ALL);
 ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../config/policy_consent.php';
 
 if (isset($_SESSION['user_id'])) {
     header("Location: " . (isAdminLoggedIn() ? '../admin/index.php' : 'index.php'));
     exit;
 }
 
-$error = '';
-$success = '';
+$error = getFlash('error');
+$success = getFlash('success');
 $errors = [];
-$old = [];
+$old = $_SESSION['registration_retry'] ?? [];
+if (!is_array($old)) {
+    $old = [];
+}
+unset($_SESSION['registration_retry']);
 
+$policyRevisionSnapshot = getPolicyRevisionSnapshot();
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    $_SESSION['registration_policy_snapshot'] = $policyRevisionSnapshot;
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $v = new Validator($_POST);
-
-    $name = $v->personName('name');
-    $email = $v->email('email');
-    $password = $v->newPassword('password');
-    $v->confirmation('password_confirm', $password);
-    $phone = $v->phone('phone');
-
-    $address = $v->text('address', [
-        'required' => true,
-        'min' => 5,
-        'max' => 500,
-        'multiline' => true,
-        'minMessage' => 'Please enter your complete delivery address (at least 5 characters).'
-    ]);
-
-    $errors = $v->errors();
-
-    $old = [
-        'name' => $name,
-        'email' => $email,
-        'phone' => $phone,
-        'address' => $address
-    ];
-
-    $db = getDB();
-
-    if (empty($errors['email'])) {
-        $stmt = $db->prepare(
-            "SELECT id FROM users WHERE email = ?"
-        );
-        $stmt->execute([$email]);
-
-        if ($stmt->fetch()) {
-            $errors['email'] = MSG_EMAIL_TAKEN;
-        }
+    $policySnapshotCurrent = isCurrentPolicyRevisionSnapshot($_SESSION['registration_policy_snapshot'] ?? null);
+    if (!$policySnapshotCurrent) {
+        $_SESSION['registration_policy_snapshot'] = $policyRevisionSnapshot;
     }
 
-    if ($errors) {
-        http_response_code(422);
-
-        $error = isset($errors['email']) &&
-                 $errors['email'] === MSG_EMAIL_TAKEN &&
-                 count($errors) === 1
-            ? MSG_EMAIL_TAKEN . ' Please log in instead or use a different email address.'
-            : MSG_FORM_ERRORS;
-
+    if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
+        $error = MSG_SESSION_EXPIRED;
+        http_response_code(403);
     } else {
-        $hashedPassword = password_hash(
-            $password,
-            PASSWORD_DEFAULT
-        );
+        $v = new Validator($_POST);
+        $name = $v->personName('name');
+        $email = $v->email('email');
+        $password = $v->newPassword('password', [
+            'requirements' => 'Password must meet the required security requirements.'
+        ]);
+        $v->confirmation('password_confirm', $password, [
+            'required' => 'Please confirm your password.'
+        ]);
+        $phone = $v->phone('phone');
+        $address = $v->text('address', [
+            'required' => true,
+            'min' => 5,
+            'max' => 500,
+            'multiline' => true,
+            'minMessage' => 'Please enter your complete delivery address (at least 5 characters).'
+        ]);
 
-        try {
-            $stmt = $db->prepare("
-                INSERT INTO users
-                    (full_name, email, password, address, phone,
-                     role, status, email_verified_at)
-                VALUES (?, ?, ?, ?, ?, 'customer', 'inactive', NULL)
-            ");
+        $errors = $v->errors();
+        if (($_POST['policy_consent'] ?? '') !== '1') {
+            $errors['policy_consent'] = 'You must agree to the Terms of Service and Privacy Policy before creating an account.';
+        } elseif (!$policySnapshotCurrent) {
+            $errors['policy_consent'] = 'The policies have changed. Please review the current versions and submit again.';
+        }
 
-            $stmt->execute([
-                $name,
-                $email,
-                $hashedPassword,
-                $address,
-                $phone
-            ]);
+        $old = [
+            'name' => $name,
+            'email' => $email,
+            'phone' => $phone,
+            'address' => $address
+        ];
 
-            $newUserId = (int) $db->lastInsertId();
+        $db = null;
 
-            $_SESSION['pending_verification_user_id'] = $newUserId;
-            $_SESSION['pending_verification_email'] = $email;
+        if (!$errors) {
+            try {
+                $db = getDB();
+                $stmt = $db->prepare("SELECT id FROM users WHERE email = ?");
+                $stmt->execute([$email]);
 
-            unset($_SESSION['cart_synced_for']);
+                if ($stmt->fetch()) {
+                    $errors['email'] = 'An account with this email address already exists. Please log in or use a different email address.';
+                }
+            } catch (Throwable $e) {
+                error_log('Registration lookup failed (' . get_class($e) . ').');
+                $error = MSG_SERVER_ERROR;
+                http_response_code(500);
+            }
+        }
 
-            require_once __DIR__ . '/../config/email_verification.php';
+        if (!$error && $errors) {
+            http_response_code(422);
+            $error = isset($errors['email']) &&
+                     $errors['email'] === 'An account with this email address already exists. Please log in or use a different email address.'
+                ? $errors['email']
+                : MSG_FORM_ERRORS;
+        } elseif (!$error) {
+            require_once __DIR__ . '/../config/otp_rate_limit.php';
 
-            $otpSent = sendVerificationOTP(
-                (int) $newUserId,
-                $email,
-                $name
-            );
-
-            if ($otpSent) {
-                setFlash(
-                    'success',
-                    'A verification code has been sent to your email address.'
-                );
-            } else {
-                setFlash(
-                    'error',
-                    'We could not send your verification code. Please try requesting another code.'
-                );
+            try {
+                $rateLimit = reserveOtpRequestLimit($db, 'signup', false);
+            } catch (Throwable $e) {
+                error_log('Registration OTP rate-limit failure (' . get_class($e) . ').');
+                $error = MSG_SERVER_ERROR;
+                http_response_code(500);
+                $rateLimit = ['allowed' => false, 'remaining_minutes' => 0];
             }
 
-            header("Location: verify_otp.php");
-            exit;
+            if (!$error && !$rateLimit['allowed']) {
+                $error = 'You have requested too many verification codes. Please try again in '
+                    . $rateLimit['remaining_minutes'] . ' minutes.';
+                http_response_code(429);
+            } elseif (!$error) {
+                try {
+                    $db->beginTransaction();
+                    $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+                    if ($hashedPassword === false) {
+                        throw new RuntimeException('Unable to hash registration password.');
+                    }
 
-        } catch (PDOException $e) {
-            if ($e->getCode() === '23000') {
-                $errors['email'] = MSG_EMAIL_TAKEN;
-                $error = MSG_EMAIL_TAKEN;
-                http_response_code(409);
-            } else {
-                $error = safeErrorMessage($e, 'Registration failed');
-                http_response_code(500);
+                    $stmt = $db->prepare("
+                        INSERT INTO users
+                            (full_name, email, password, address, phone,
+                             role, status, email_verified_at)
+                        VALUES (?, ?, ?, ?, ?, 'customer', 'inactive', NULL)
+                    ");
+                    $stmt->execute([
+                        $name,
+                        $email,
+                        $hashedPassword,
+                        $address,
+                        $phone
+                    ]);
+
+                    $newUserId = (int)$db->lastInsertId();
+                    if (!recordPolicyConsent($db, $newUserId, 'website_registration')) {
+                        throw new RuntimeException('Initial policy consent was already recorded.');
+                    }
+                    $db->commit();
+
+                    session_regenerate_id(true);
+                    unset($_SESSION['csrf_token']);
+                    $_SESSION['pending_verification_user_id'] = $newUserId;
+                    $_SESSION['pending_verification_email'] = $email;
+                    unset($_SESSION['cart_synced_for']);
+
+                    require_once __DIR__ . '/../config/email_verification.php';
+                    $otpResult = sendVerificationOTP($newUserId, $email, $name, true);
+
+                    if ($otpResult['status'] === 'sent') {
+                        setFlash('success', 'A verification code has been sent to your email address.');
+                        header("Location: verify_otp.php");
+                        exit;
+                    } else {
+                        try {
+                            $db->beginTransaction();
+                            $db->prepare('DELETE FROM user_consents WHERE user_id = ?')->execute([$newUserId]);
+                            $deleteStmt = $db->prepare("
+                                DELETE FROM users
+                                WHERE id = ?
+                                  AND email_verified_at IS NULL
+                                  AND status = 'inactive'
+                            ");
+                            $deleteStmt->execute([$newUserId]);
+
+                            if ($deleteStmt->rowCount() !== 1) {
+                                throw new RuntimeException('Pending registration could not be removed.');
+                            }
+                            $db->commit();
+
+                            unset(
+                                $_SESSION['pending_verification_user_id'],
+                                $_SESSION['pending_verification_email']
+                            );
+                            $_SESSION['registration_retry'] = [
+                                'name' => $name,
+                                'email' => $email,
+                                'phone' => $phone,
+                                'address' => $address
+                            ];
+                            setFlash('error', "We couldn't send your verification code right now. Please try again later.");
+                            header("Location: register.php");
+                            exit;
+                        } catch (Throwable $e) {
+                            if ($db->inTransaction()) {
+                                $db->rollBack();
+                            }
+                            error_log('Failed to clean up an unsent registration (' . get_class($e) . ').');
+                            setFlash('error', "We couldn't send your verification code right now. Please try again later.");
+                            header("Location: verify_otp.php");
+                            exit;
+                        }
+                    }
+                } catch (PDOException $e) {
+                    if ($db->inTransaction()) {
+                        $db->rollBack();
+                    }
+                    if ($e->getCode() === '23000') {
+                        $errors['email'] = 'An account with this email address already exists. Please log in or use a different email address.';
+                        $error = $errors['email'];
+                        http_response_code(409);
+                    } else {
+                        error_log('Registration failed (' . get_class($e) . ').');
+                        $error = MSG_SERVER_ERROR;
+                        http_response_code(500);
+                    }
+                } catch (Throwable $e) {
+                    if ($db->inTransaction()) {
+                        $db->rollBack();
+                    }
+                    error_log('Registration failed (' . get_class($e) . ').');
+                    $error = MSG_SERVER_ERROR;
+                    http_response_code(500);
+                }
             }
         }
     }
@@ -145,9 +231,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
 </head>
 <body>
-<button type="button" class="lamp-toggle auth-theme" id="lampToggle" aria-pressed="false" title="Switch between day and Glow Mode">
-    <span class="lamp-label-off">Lights on</span><span class="lamp-label-on">Lights off</span>
-    <span class="lamp-track"><span class="lamp-knob"></span></span>
+<button type="button" class="theme-toggle auth-theme" data-theme-toggle aria-pressed="false" aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
+    <i class="theme-toggle-icon fa-solid fa-sun" aria-hidden="true"></i>
 </button>
 
 <main class="auth-page">
@@ -191,7 +276,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="field">
                 <label for="password">Password</label>
                 <div class="input-wrap">
-                    <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required minlength="8" maxlength="72" data-password-strength autocomplete="new-password" placeholder="••••••••">
+                    <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required minlength="8" maxlength="72" data-password-strength data-msg-password-weak="Password must meet the required security requirements." data-msg-maxlength="Password must meet the required security requirements." autocomplete="new-password" placeholder="••••••••">
                     <button type="button" class="input-eye" onclick="togglePassword('password', 'toggleIcon')" title="Show or hide password" aria-label="Show or hide password">
                         <i id="toggleIcon" class="fa-solid fa-eye"></i>
                     </button>
@@ -203,7 +288,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="field">
                 <label for="password_confirm">Confirm password</label>
                 <div class="input-wrap">
-                    <input type="password" id="password_confirm" name="password_confirm" class="input<?= invalidClass($errors, 'password_confirm') ?>"<?= invalidAttr($errors, 'password_confirm') ?> required maxlength="72" data-match="#password" autocomplete="new-password" placeholder="••••••••">
+                    <input type="password" id="password_confirm" name="password_confirm" class="input<?= invalidClass($errors, 'password_confirm') ?>"<?= invalidAttr($errors, 'password_confirm') ?> required maxlength="72" data-msg-required="Please confirm your password." data-match="#password" autocomplete="new-password" placeholder="••••••••">
                     <button type="button" class="input-eye" onclick="togglePassword('password_confirm', 'toggleIconConfirm')" title="Show or hide password" aria-label="Show or hide password">
                         <i id="toggleIconConfirm" class="fa-solid fa-eye"></i>
                     </button>
@@ -219,8 +304,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <div class="field">
                 <label for="address">Delivery address</label>
-                <textarea id="address" name="address" class="textarea<?= invalidClass($errors, 'address') ?>"<?= invalidAttr($errors, 'address') ?> rows="3" required minlength="5" maxlength="500" data-counter placeholder="Complete delivery address..."><?= oldValue($old, 'address') ?></textarea>
+                <textarea id="address" name="address" class="textarea<?= invalidClass($errors, 'address') ?>"<?= invalidAttr($errors, 'address') ?> rows="3" required minlength="5" maxlength="500" data-msg-required="This field is required." data-counter placeholder="Complete delivery address..."><?= oldValue($old, 'address') ?></textarea>
                 <?= fieldError($errors, 'address') ?>
+            </div>
+
+            <div class="field">
+                <div id="policyConsentRow" style="display:flex; align-items:flex-start; gap:.55rem;">
+                    <input type="checkbox" id="policy_consent" name="policy_consent" value="1" required aria-describedby="policyConsentText" data-error-target="#policyConsentRow" data-msg-required="You must agree to the Terms of Service and Privacy Policy before creating an account." class="<?= invalidClass($errors, 'policy_consent') ?>" style="width:auto;margin-top:.25rem;flex:0 0 auto;"<?= invalidAttr($errors, 'policy_consent') ?>>
+                    <div id="policyConsentText" class="policy-consent-text">
+                        <label for="policy_consent">By creating an account, you agree to our</label>
+                        <a href="terms.php" target="_blank" rel="noopener">Terms of Service</a>
+                        <span> and </span>
+                        <a href="privacy.php" target="_blank" rel="noopener">Privacy Policy</a>.
+                    </div>
+                </div>
+                <?= fieldError($errors, 'policy_consent') ?>
             </div>
 
             <div class="btn-row">
@@ -265,20 +363,7 @@ function clearForm() {
 }
 </script>
 <script src="../assets/js/form-validation.js"></script>
-<script>
-(function () {
-    const btn = document.getElementById('lampToggle'); if (!btn) return;
-    const root = document.documentElement;
-    function sync() { btn.setAttribute('aria-pressed', root.getAttribute('data-theme') === 'glow' ? 'true' : 'false'); }
-    sync();
-    btn.addEventListener('click', function () {
-        const glow = root.getAttribute('data-theme') === 'glow';
-        if (glow) { root.removeAttribute('data-theme'); } else { root.setAttribute('data-theme', 'glow'); }
-        try { localStorage.setItem('smiski-theme', glow ? 'day' : 'glow'); } catch (e) {}
-        sync();
-    });
-})();
-</script>
+<script src="../assets/js/theme-toggle.js"></script>
 
 </body>
 </html>

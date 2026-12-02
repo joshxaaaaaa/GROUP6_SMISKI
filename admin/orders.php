@@ -16,18 +16,31 @@ $db = getDB();
 $message = getFlash('success');
 $error = getFlash('error');
 
-$validOrderStatuses = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
+$orderStatusTransitions = [
+    'pending' => ['processing', 'cancelled'],
+    'processing' => ['shipped', 'cancelled'],
+    'shipped' => ['delivered', 'cancelled'],
+    'delivered' => [],
+    'cancelled' => [],
+];
+$validOrderStatuses = array_keys($orderStatusTransitions);
 $lockedOrderStatuses = ['delivered', 'cancelled'];
 
-function orderStatusChangeError($fromStatus, $toStatus, array $validStatuses, array $lockedStatuses) {
+function orderStatusChangeError($fromStatus, $toStatus, array $validStatuses, array $lockedStatuses, array $transitions) {
     if (!in_array($toStatus, $validStatuses, true)) {
         return 'Invalid order status selected.';
     }
-    if ($fromStatus !== $toStatus && in_array($fromStatus, $lockedStatuses, true)) {
+    if ($fromStatus === $toStatus) {
+        return '';
+    }
+    if (in_array($fromStatus, $lockedStatuses, true)) {
         if ($fromStatus === 'delivered') {
             return 'This order has already been Delivered. Its status can no longer be changed.';
         }
         return 'This order has already been Cancelled. Its status can no longer be changed.';
+    }
+    if (!in_array($toStatus, $transitions[$fromStatus] ?? [], true)) {
+        return 'Invalid order status transition. Orders may only move forward one step or be cancelled.';
     }
     return '';
 }
@@ -186,7 +199,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $changeError = ($prevStatus === false)
                     ? 'This order no longer exists.'
-                    : orderStatusChangeError($prevStatus, $status, $validOrderStatuses, $lockedOrderStatuses);
+                    : orderStatusChangeError($prevStatus, $status, $validOrderStatuses, $lockedOrderStatuses, $orderStatusTransitions);
 
                 if ($changeError !== '') {
                     $db->rollBack();
@@ -440,7 +453,7 @@ require_once __DIR__ . '/includes/header.php';
                     <option value="cancelled">Cancelled (Finalized / Rejected)</option>
                 </select>
                 <p class="hint">
-                    Setting the status to <strong>Cancelled</strong> restores reserved inventory stock. Setting it to <strong>Delivered</strong> marks a COD payment as completed. Delivered and Cancelled orders are final and can no longer be changed.
+                    Statuses can only move forward one step; active orders may also be cancelled. Setting the status to <strong>Cancelled</strong> restores reserved inventory stock. Setting it to <strong>Delivered</strong> marks a COD payment as completed. Delivered and Cancelled orders are final.
                 </p>
                 <div id="status_locked_notice" class="lock-note"></div>
             </div>
@@ -462,6 +475,8 @@ require_once __DIR__ . '/includes/header.php';
 </div>
 
 <script>
+const orderStatusTransitions = <?= json_encode($orderStatusTransitions) ?>;
+
 function openReceiptModal(o) {
     document.getElementById('receipt_approve_id').value = o.id;
     document.getElementById('receipt_reject_id').value = o.id;
@@ -513,10 +528,11 @@ function openStatusModal(o) {
     const submitBtn = document.getElementById('status_submit_btn');
     const current = (o.status || '').toLowerCase();
     const locked = (current === 'delivered' || current === 'cancelled');
+    const allowedStatuses = [current].concat(orderStatusTransitions[current] || []);
 
     select.value = current;
     Array.from(select.options).forEach(opt => {
-        opt.disabled = locked && opt.value !== current;
+        opt.disabled = !allowedStatuses.includes(opt.value);
     });
     select.disabled = locked;
     setButtonLocked(submitBtn, locked);

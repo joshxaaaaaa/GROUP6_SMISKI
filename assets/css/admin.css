@@ -231,22 +231,6 @@ html[data-theme="glow"] .cart-badge { background: #0E1411; color: var(--glow-2);
 .user-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-chip i { color: var(--glow-deep); }
 
-.lamp-toggle {
-    display: inline-flex; align-items: center; gap: .45rem;
-    padding: .24rem .28rem .24rem .6rem; border-radius: var(--r-pill);
-    border: 1.5px solid var(--line-strong); background: var(--surface);
-    cursor: pointer; font-size: .78rem; font-weight: 600; color: var(--ink-soft);
-    white-space: nowrap; flex-shrink: 0; transition: border-color .2s;
-}
-.lamp-toggle:hover { border-color: var(--glow-deep); }
-.lamp-track { position: relative; width: 34px; height: 20px; border-radius: var(--r-pill); background: var(--line-strong); transition: background-color .3s; flex-shrink: 0; }
-.lamp-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .3s cubic-bezier(.4,1.4,.6,1), background-color .3s, box-shadow .3s; }
-html[data-theme="glow"] .lamp-track { background: rgba(126,217,87,.35); }
-html[data-theme="glow"] .lamp-knob { transform: translateX(14px); background: var(--glow-2); box-shadow: 0 0 12px 2px rgba(140,233,104,.8); }
-.lamp-label-on { display: none; }
-html[data-theme="glow"] .lamp-label-on { display: inline; }
-html[data-theme="glow"] .lamp-label-off { display: none; }
-
 .nav-burger { display: none; width: 40px; height: 40px; border-radius: 12px; border: 1.5px solid var(--line-strong); background: var(--surface); cursor: pointer; align-items: center; justify-content: center; font-size: 1rem; flex-shrink: 0; }
 
 .nav-scrim { position: fixed; inset: 0; background: rgba(14,20,17,.5); opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 1090; }

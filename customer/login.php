@@ -3,87 +3,119 @@ error_reporting(E_ALL);
 ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../config/policy_consent.php';
 
 $error = getFlash('error');
+$success = getFlash('success');
 $prompt = $_SESSION['login_prompt'] ?? '';
 unset($_SESSION['login_prompt']);
 $errors = [];
 $old = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $v = new Validator($_POST);
-    $email = $v->email('email');
-    $password = $v->loginPassword('password');
-    $errors = $v->errors();
-    $old = ['email' => $email];
-
-    if (isLoginThrottled()) {
-        $error = msgLoginThrottled();
-        $errors = [];
-        http_response_code(429);
-    } elseif ($errors) {
-        $error = MSG_FORM_ERRORS;
-        http_response_code(422);
+    if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
+        $error = MSG_SESSION_EXPIRED;
+        http_response_code(403);
     } else {
-        $db = getDB();
-        $stmt = $db->prepare("SELECT * FROM users WHERE email = ? LIMIT 1");
-        $stmt->execute([$email]);
-        $user = $stmt->fetch();
+        $v = new Validator($_POST);
+        $email = $v->email('email');
+        $password = $v->loginPassword('password');
+        $errors = $v->errors();
+        $old = ['email' => $email];
 
-        $passwordIsValid = $user && password_verify($password, $user['password']);
-
-        if (
-            $passwordIsValid &&
-            $user['role'] === 'customer' &&
-            empty($user['email_verified_at'])
-        ) {
-            $_SESSION['pending_verification_user_id'] = (int) $user['id'];
-            $_SESSION['pending_verification_email'] = $user['email'];
-
-            setFlash(
-                'error',
-                'Your email is not verified. Please enter the verification code sent to your email.'
-            );
-
-            header("Location: verify_otp.php");
-            exit;
-        }
-
-        if ($passwordIsValid && $user['status'] === 'active') {
-            regenerateSessionAfterLogin();
-            if (password_needs_rehash($user['password'], PASSWORD_DEFAULT)) {
-                $db->prepare("UPDATE users SET password = ? WHERE id = ?")->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
-            }
-            $_SESSION['user_id'] = $user['id'];
-            $_SESSION['user_name'] = $user['full_name'];
-            $_SESSION['user_email'] = $user['email'];
-            $_SESSION['user_role'] = $user['role'];
-            $_SESSION['user_phone'] = $user['phone'] ?? '';
-            $_SESSION['user_address'] = $user['address'] ?? '';
-
-            if ($user['role'] === 'admin') {
-                logActivity($user['id'], 'ADMIN_LOGIN', 'Admin logged in via customer login: ' . $user['email']);
-                header("Location: ../admin/index.php");
-                exit;
-            } else {
-                logActivity($user['id'], 'CUSTOMER_LOGIN', 'Customer logged in: ' . $user['email']);
-
-                unset($_SESSION['cart_synced_for']);
-                syncCustomerCart();
-
-                $redirect = $_SESSION['redirect_after_login'] ?? 'index.php';
-                if (!is_string($redirect) || !preg_match('/^[a-z_]+\.php$/', $redirect)) {
-                    $redirect = 'index.php';
-                }
-                unset($_SESSION['redirect_after_login']);
-                setFlash('success', 'Welcome back, ' . $user['full_name'] . '! You are now logged in.');
-                header("Location: $redirect");
-                exit;
-            }
+        if (isLoginThrottled()) {
+            $error = msgLoginThrottled();
+            $errors = [];
+            http_response_code(429);
+        } elseif ($errors) {
+            $error = MSG_FORM_ERRORS;
+            http_response_code(422);
         } else {
-            recordFailedLogin($email, 'customer');
-            $error = MSG_LOGIN_FAILED;
-            http_response_code(401);
+            $db = getDB();
+            $stmt = $db->prepare("SELECT * FROM users WHERE email = ? LIMIT 1");
+            $stmt->execute([$email]);
+            $user = $stmt->fetch();
+
+            $passwordIsValid = $user && password_verify($password, $user['password']);
+
+            if (
+                $passwordIsValid &&
+                $user['role'] === 'customer' &&
+                empty($user['email_verified_at'])
+            ) {
+                session_regenerate_id(true);
+                unset($_SESSION['csrf_token']);
+                $_SESSION['pending_verification_user_id'] = (int)$user['id'];
+                $_SESSION['pending_verification_email'] = $user['email'];
+
+                setFlash(
+                    'error',
+                    'Your email is not verified. Please enter the verification code sent to your email.'
+                );
+
+                header("Location: verify_otp.php");
+                exit;
+            }
+
+            $policyConsentCurrent = true;
+            $policyConsentCheckFailed = false;
+            if (
+                $passwordIsValid
+                && $user['status'] === 'active'
+                && $user['role'] === 'customer'
+            ) {
+                try {
+                    $policyConsentCurrent = hasCurrentPolicyConsent($db, (int)$user['id']);
+                } catch (Throwable $e) {
+                    error_log('Policy consent login check failed (' . get_class($e) . ').');
+                    $error = MSG_SERVER_ERROR;
+                    $policyConsentCheckFailed = true;
+                    http_response_code(503);
+                }
+            }
+
+            if (!$policyConsentCheckFailed && $passwordIsValid && $user['status'] === 'active') {
+                regenerateSessionAfterLogin();
+                if (password_needs_rehash($user['password'], PASSWORD_DEFAULT)) {
+                    $db->prepare("UPDATE users SET password = ? WHERE id = ?")->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
+                }
+                $_SESSION['user_id'] = $user['id'];
+                $_SESSION['user_name'] = $user['full_name'];
+                $_SESSION['user_email'] = $user['email'];
+                $_SESSION['user_role'] = $user['role'];
+                $_SESSION['user_phone'] = $user['phone'] ?? '';
+                $_SESSION['user_address'] = $user['address'] ?? '';
+
+                if ($user['role'] === 'admin') {
+                    logActivity($user['id'], 'ADMIN_LOGIN', 'Admin logged in via customer login: ' . $user['email']);
+                    header("Location: ../admin/index.php");
+                    exit;
+                } else {
+                    logActivity($user['id'], 'CUSTOMER_LOGIN', 'Customer logged in: ' . $user['email']);
+
+                    if (!$policyConsentCurrent) {
+                        setFlash('info', 'Please review and accept the current Terms of Service and Privacy Policy to continue.');
+                        header("Location: consent.php");
+                        exit;
+                    }
+
+                    unset($_SESSION['cart_synced_for']);
+                    syncCustomerCart();
+
+                    $redirect = $_SESSION['redirect_after_login'] ?? 'index.php';
+                    if (!is_string($redirect) || !preg_match('/^[a-z_]+\.php$/', $redirect)) {
+                        $redirect = 'index.php';
+                    }
+                    unset($_SESSION['redirect_after_login']);
+                    setFlash('success', 'Welcome back, ' . $user['full_name'] . '! You are now logged in.');
+                    header("Location: $redirect");
+                    exit;
+                }
+            } elseif (!$policyConsentCheckFailed) {
+                recordFailedLogin($email, 'customer');
+                $error = MSG_LOGIN_FAILED;
+                http_response_code(401);
+            }
         }
     }
 }
@@ -105,9 +137,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
 </head>
 <body>
-<button type="button" class="lamp-toggle auth-theme" id="lampToggle" aria-pressed="false" title="Switch between day and Glow Mode">
-    <span class="lamp-label-off">Lights on</span><span class="lamp-label-on">Lights off</span>
-    <span class="lamp-track"><span class="lamp-knob"></span></span>
+<button type="button" class="theme-toggle auth-theme" data-theme-toggle aria-pressed="false" aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
+    <i class="theme-toggle-icon fa-solid fa-sun" aria-hidden="true"></i>
 </button>
 
 <main class="auth-page">
@@ -121,6 +152,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php if ($prompt): ?>
             <div class="alert alert-info" role="status">
                 <i class="fa-solid fa-circle-info"></i> <span><?= htmlspecialchars($prompt) ?></span>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($success): ?>
+            <div class="alert alert-success" role="status">
+                <i class="fa-solid fa-circle-check"></i> <span><?= htmlspecialchars($success, ENT_QUOTES, 'UTF-8') ?></span>
             </div>
         <?php endif; ?>
 
@@ -173,6 +210,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </main>
 
 <script src="../assets/js/form-validation.js"></script>
+<script src="../assets/js/theme-toggle.js"></script>
 <script>
 function togglePassword(inputId, iconId) {
     const input = document.getElementById(inputId);
@@ -185,18 +223,6 @@ function togglePassword(inputId, iconId) {
         icon.className = 'fa-solid fa-eye';
     }
 }
-(function () {
-    const btn = document.getElementById('lampToggle'); if (!btn) return;
-    const root = document.documentElement;
-    function sync() { btn.setAttribute('aria-pressed', root.getAttribute('data-theme') === 'glow' ? 'true' : 'false'); }
-    sync();
-    btn.addEventListener('click', function () {
-        const glow = root.getAttribute('data-theme') === 'glow';
-        if (glow) { root.removeAttribute('data-theme'); } else { root.setAttribute('data-theme', 'glow'); }
-        try { localStorage.setItem('smiski-theme', glow ? 'day' : 'glow'); } catch (e) {}
-        sync();
-    });
-})();
 </script>
 
 </body>

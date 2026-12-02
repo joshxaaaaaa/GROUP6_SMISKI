@@ -207,13 +207,13 @@ if (file_exists('includes/header.php')) {
 <?php endif; ?>
 
 <footer class="site-footer">
-    <div class="site-footer-inner">
-        <p>&copy; <?= date('Y') ?> Project Smiski. All rights reserved.</p>
-        <nav class="footer-links" aria-label="Footer">
-            <a href="index.php">Products</a>
-            <a href="about.php">About Us</a>
-            <a href="orders.php">Track Orders</a>
+    <div class="site-footer-inner policy-footer-inner">
+        <nav class="footer-links" aria-label="Legal">
+            <a href="terms.php">Terms of Service</a>
+            <span aria-hidden="true">|</span>
+            <a href="privacy.php">Privacy Policy</a>
         </nav>
+        <p>&copy; <?= date('Y') ?> Project Smiski. All rights reserved.</p>
     </div>
 </footer>
 

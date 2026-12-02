@@ -1,4 +1,3 @@
-
 DROP DATABASE IF EXISTS ecommerce_activity_db;
 CREATE DATABASE ecommerce_activity_db
 CHARACTER SET utf8mb4
@@ -15,10 +14,66 @@ CREATE TABLE users (
     address TEXT,
     role ENUM('admin', 'customer') DEFAULT 'customer',
     status ENUM('active', 'inactive') DEFAULT 'active',
+    email_verified_at DATETIME NULL,
+    terms_accepted_at DATETIME NULL,
+    terms_version VARCHAR(20) NULL,
+    privacy_policy_version VARCHAR(20) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_email (email),
     INDEX idx_role (role)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE user_consents (
+    id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+    user_id INT NOT NULL,
+    terms_version VARCHAR(20) NOT NULL,
+    privacy_version VARCHAR(20) NOT NULL,
+    accepted_at DATETIME NOT NULL,
+    consent_method ENUM('website_registration', 'updated_policy_acknowledgment', 'legacy_import') NOT NULL,
+    terms_document_hash CHAR(64) NULL,
+    privacy_document_hash CHAR(64) NULL,
+    UNIQUE KEY uq_user_consent_revision (user_id, terms_version, privacy_version, terms_document_hash, privacy_document_hash),
+    INDEX idx_user_consents_accepted_at (user_id, accepted_at),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE email_verification_otps (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    user_id INT NOT NULL,
+    otp_hash VARCHAR(255) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    used_at DATETIME NULL,
+    last_sent_at DATETIME NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_email_verification_user (user_id),
+    INDEX idx_email_verification_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE password_reset_otps (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    user_id INT NOT NULL,
+    otp_hash VARCHAR(255) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    used_at DATETIME NULL,
+    last_sent_at DATETIME NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_password_reset_user (user_id),
+    INDEX idx_password_reset_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE otp_request_limits (
+    workflow ENUM('signup', 'password_reset') NOT NULL,
+    ip_hash CHAR(64) NOT NULL,
+    window_started_at DATETIME NOT NULL,
+    request_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    last_requested_at DATETIME NULL,
+    PRIMARY KEY (workflow, ip_hash),
+    INDEX idx_otp_request_limits_window (window_started_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE categories (

@@ -148,12 +148,13 @@
         }
         var maxLen = parseInt(el.getAttribute('maxlength') || '0', 10);
         if (maxLen && lenValue.length > maxLen) {
+            if (el.dataset.msgMaxlength) return el.dataset.msgMaxlength;
             if (tag === 'TEXTAREA') return MSG.tooLong + ' (Maximum ' + maxLen + ' characters.)';
             return 'This field must not exceed ' + maxLen + ' characters.';
         }
 
         if (el.dataset.passwordStrength !== undefined && (!/[A-Za-z]/.test(value) || !/[0-9]/.test(value))) {
-            return MSG.passwordWeak;
+            return el.dataset.msgPasswordWeak || MSG.passwordWeak;
         }
 
         if (el.dataset.after) {

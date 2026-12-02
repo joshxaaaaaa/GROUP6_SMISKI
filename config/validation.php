@@ -351,20 +351,20 @@ class Validator {
         return $value;
     }
 
-    public function newPassword($field) {
+    public function newPassword($field, array $messages = []) {
         $value = $this->raw($field);
         if ($value === null) {
             $this->addError($field, MSG_INVALID_OPERATION);
             return '';
         }
         if (trim($value) === '') {
-            $this->addError($field, MSG_REQUIRED);
+            $this->addError($field, $messages['required'] ?? MSG_REQUIRED);
         } elseif (strlen($value) < 8) {
-            $this->addError($field, MSG_PASSWORD_SHORT);
+            $this->addError($field, $messages['short'] ?? MSG_PASSWORD_SHORT);
         } elseif (strlen($value) > 72) {
-            $this->addError($field, MSG_PASSWORD_LONG);
+            $this->addError($field, $messages['requirements'] ?? MSG_PASSWORD_LONG);
         } elseif (!preg_match('/[A-Za-z]/', $value) || !preg_match('/[0-9]/', $value)) {
-            $this->addError($field, MSG_PASSWORD_WEAK);
+            $this->addError($field, $messages['requirements'] ?? MSG_PASSWORD_WEAK);
         }
         return $value;
     }
@@ -378,12 +378,12 @@ class Validator {
         return $value;
     }
 
-    public function confirmation($field, $expected) {
+    public function confirmation($field, $expected, array $messages = []) {
         $value = $this->raw($field);
         if ($value === null || $value === '') {
-            $this->addError($field, MSG_REQUIRED);
+            $this->addError($field, $messages['required'] ?? MSG_REQUIRED);
         } elseif (!hash_equals((string)$expected, $value)) {
-            $this->addError($field, MSG_PASSWORD_MISMATCH);
+            $this->addError($field, $messages['mismatch'] ?? MSG_PASSWORD_MISMATCH);
         }
         return $value;
     }

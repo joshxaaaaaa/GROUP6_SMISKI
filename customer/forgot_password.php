@@ -3,60 +3,86 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/password_reset.php';
 
+$errors = [];
+$old = [];
 $error = getFlash('error');
 $success = getFlash('success');
 
-$errors = [];
-$old = [];
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-
-    $v = new Validator($_POST);
-    $email = $v->email('email');
-
-    $errors = $v->errors();
-    $old = ['email' => $email];
-
-    if ($errors) {
-        $error = MSG_FORM_ERRORS;
-        http_response_code(422);
-
+    if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
+        $error = MSG_SESSION_EXPIRED;
+        http_response_code(403);
     } else {
-        $db = getDB();
+        $v = new Validator($_POST);
+        $email = $v->email('email', [
+            'emptyMessage' => 'Please enter your email address.'
+        ]);
+        $errors = $v->errors();
+        $old = ['email' => $email];
 
-        $stmt = $db->prepare("
-            SELECT id, full_name, email
-            FROM users
-            WHERE email = ?
-              AND role = 'customer'
-              AND status = 'active'
-              AND email_verified_at IS NOT NULL
-            LIMIT 1
-        ");
+        if ($errors) {
+            http_response_code(422);
+        } else {
+            try {
+                $db = getDB();
+                $limit = reserveOtpRequestLimit($db, 'password_reset', false);
+                $user = null;
 
-        $stmt->execute([$email]);
-        $user = $stmt->fetch();
+                if ($limit['allowed']) {
+                    $stmt = $db->prepare("
+                        SELECT id, full_name, email
+                        FROM users
+                        WHERE email = ?
+                          AND role = 'customer'
+                          AND status = 'active'
+                          AND email_verified_at IS NOT NULL
+                        LIMIT 1
+                    ");
+                    $stmt->execute([$email]);
+                    $user = $stmt->fetch();
+                }
 
-        $_SESSION['password_reset_user_id'] =
-            $user ? (int) $user['id'] : 0;
+                session_regenerate_id(true);
+                unset(
+                    $_SESSION['csrf_token'],
+                    $_SESSION['password_reset_user_id'],
+                    $_SESSION['password_reset_email'],
+                    $_SESSION['password_reset_requested_at'],
+                    $_SESSION['password_reset_attempts'],
+                    $_SESSION['password_reset_verified_user_id'],
+                    $_SESSION['password_reset_verified_at']
+                );
+                $_SESSION['password_reset_user_id'] =
+                    $user ? (int)$user['id'] : 0;
+                $_SESSION['password_reset_email'] = $email;
+                $_SESSION['password_reset_requested_at'] = time();
+                $_SESSION['password_reset_attempts'] = 0;
 
-        $_SESSION['password_reset_email'] = $email;
+                if ($limit['allowed'] && $user) {
+                    $otpResult = sendPasswordResetOTP(
+                        (int)$user['id'],
+                        $user['email'],
+                        $user['full_name'],
+                        true
+                    );
 
-        if ($user) {
-            sendPasswordResetOTP(
-                (int) $user['id'],
-                $user['email'],
-                $user['full_name']
-            );
+                    if ($otpResult['status'] !== 'sent') {
+                        $_SESSION['password_reset_user_id'] = 0;
+                    }
+                }
+
+                setFlash(
+                    'success',
+                    'If an account exists for this email address, a verification code will be sent.'
+                );
+                header("Location: verify_reset_otp.php");
+                exit;
+            } catch (Throwable $e) {
+                error_log('Password-reset request failed (' . get_class($e) . ').');
+                $error = "We couldn't process your request right now. Please try again later.";
+                http_response_code(503);
+            }
         }
-
-        setFlash(
-            'success',
-            'If an eligible account exists for that email, a password-reset code has been sent. Please check your inbox.'
-        );
-
-        header("Location: verify_reset_otp.php");
-        exit;
     }
 }
 
@@ -147,6 +173,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     name="email"
                     class="input<?= invalidClass($errors, 'email') ?>"
                     <?= invalidAttr($errors, 'email') ?>
+                    data-msg-required="Please enter your email address."
                     required
                     maxlength="100"
                     autocomplete="email"

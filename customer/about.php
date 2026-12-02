@@ -5,14 +5,13 @@ $db = getDB();
 $teamDir = __DIR__ . '/../assets/team/';
 $teamMembers = [];
 foreach ([
-    ['Anajoy Abila', 'Project Manager'],
-    ['Kisha Mae Opiña', 'UI/UX Developer / Frontend Developer'],
-    ['Joshua Abalo', 'Backend Developer'],
-    ['Jhayciel Santiago', 'Backend Developer'],
-    ['Arvelyn Jawili', 'QA Tester'],
-    ['Rhaine Cyrel Valera', 'Documentation'],
-] as [$memberName, $memberRole]) {
-    $fileBase = str_replace(' ', '_', $memberName);
+    ['Anajoy Abila', 'Project Manager', 'Anajoy_Abila'],
+    ['Kisha Mae Opiña', 'UI/UX Developer / Frontend Developer', 'Kisha_Mae_Opiña'],
+    ['Joshua Abalo', 'Backend Developer', 'Abalo_Joshua'],
+    ['Jhayciel Santiago', 'Backend Developer', 'Jhayciel_Santiago'],
+    ['Arvelyn Jawili', 'QA Tester', 'Arvelyn_Jawili'],
+    ['Rhaine Cyrel Valera', 'Documentation', 'Rhaine_Cyrel_Valera'],
+] as [$memberName, $memberRole, $fileBase]) {
     $photo = null;
     foreach (['jpg', 'jpeg', 'webp', 'png', 'gif', 'JPG', 'JPEG', 'WEBP', 'PNG', 'GIF'] as $ext) {
         if (is_file($teamDir . $fileBase . '.' . $ext)) {
@@ -51,7 +50,7 @@ require_once __DIR__ . '/includes/header.php';
     <section class="section">
         <div class="section-head"><h2>Why collect with us?</h2></div>
         <div class="perk-grid">
-            <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-shield-check"></i></div><div><h4>100% authentic</h4><p>Guaranteed original, top-quality figures delivered to your doorstep.</p></div></div>
+            <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-shield-halved"></i></div><div><h4>100% authentic</h4><p>Guaranteed original, top-quality figures delivered to your doorstep.</p></div></div>
             <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-layer-group"></i></div><div><h4>Direct collection</h4><p>Complete and select your desired figures without relying entirely on blind box luck.</p></div></div>
             <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-box-open"></i></div><div><h4>Collector-safe packaging</h4><p>Packed with protective layers to guard boxes and figures against dents or damage.</p></div></div>
             <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-comments"></i></div><div><h4>Collector friendly</h4><p>Approachable support ready to help with series questions and updates.</p></div></div>

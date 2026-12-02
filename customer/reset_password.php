@@ -6,6 +6,7 @@ ini_set('display_errors', 0);
 require_once __DIR__ . '/../config/db.php';
 
 $error = '';
+$success = getFlash('success');
 $errors = [];
 
 $userId = (int)($_SESSION['password_reset_verified_user_id'] ?? 0);
@@ -19,12 +20,14 @@ if (
 ) {
     unset(
         $_SESSION['password_reset_verified_user_id'],
-        $_SESSION['password_reset_verified_at']
+        $_SESSION['password_reset_verified_at'],
+        $_SESSION['password_reset_requested_at'],
+        $_SESSION['password_reset_attempts']
     );
 
     setFlash(
         'error',
-        'Your password-reset session has expired. Please request a new verification code.'
+        'Please verify your email address before resetting your password.'
     );
 
     header("Location: forgot_password.php");
@@ -49,7 +52,9 @@ $user = $stmt->fetch();
 if (!$user) {
     unset(
         $_SESSION['password_reset_verified_user_id'],
-        $_SESSION['password_reset_verified_at']
+        $_SESSION['password_reset_verified_at'],
+        $_SESSION['password_reset_requested_at'],
+        $_SESSION['password_reset_attempts']
     );
 
     header("Location: forgot_password.php");
@@ -57,38 +62,32 @@ if (!$user) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-
     if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
-
         $error = MSG_SESSION_EXPIRED;
-
+        http_response_code(403);
     } else {
-
         $v = new Validator($_POST);
-
-        $password = $v->newPassword('password');
-        $v->confirmation('password_confirm', $password);
-
+        $password = $v->newPassword('password', [
+            'required' => 'Please enter your new password.',
+            'requirements' => 'Password must meet the required security requirements.'
+        ]);
+        $v->confirmation('password_confirm', $password, [
+            'required' => 'Please confirm your new password.'
+        ]);
         $errors = $v->errors();
 
         if ($errors) {
-
-            $error = MSG_FORM_ERRORS;
             http_response_code(422);
-
         } else {
-
             $hashedPassword = password_hash(
                 $password,
                 PASSWORD_DEFAULT
             );
 
             if ($hashedPassword === false) {
-
-                $error = MSG_SERVER_ERROR;
-
+                $error = "We couldn't reset your password right now. Please try again later.";
+                http_response_code(500);
             } else {
-
                 try {
                     $db->beginTransaction();
 
@@ -120,6 +119,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $hashedPassword,
                         $userId
                     ]);
+                    if ($stmt->rowCount() !== 1) {
+                        throw new RuntimeException('Password update did not affect the customer account.');
+                    }
 
                     $stmt = $db->prepare("
                         UPDATE password_reset_otps
@@ -131,18 +133,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt->execute([$userId]);
 
                     $db->commit();
-
                     logActivity(
                         $userId,
                         'PASSWORD_RESET',
                         'Customer successfully reset their password.'
                     );
-
+                    session_regenerate_id(true);
                     unset(
+                        $_SESSION['csrf_token'],
                         $_SESSION['password_reset_verified_user_id'],
                         $_SESSION['password_reset_verified_at'],
                         $_SESSION['password_reset_user_id'],
-                        $_SESSION['password_reset_email']
+                        $_SESSION['password_reset_email'],
+                        $_SESSION['password_reset_requested_at'],
+                        $_SESSION['password_reset_attempts']
                     );
 
                     setFlash(
@@ -152,18 +156,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     header("Location: login.php");
                     exit;
-
                 } catch (Throwable $e) {
-
                     if ($db->inTransaction()) {
                         $db->rollBack();
                     }
 
-                    error_log(
-                        'Password reset error: ' . $e->getMessage()
-                    );
-
-                    $error = MSG_SERVER_ERROR;
+                    error_log('Password reset failed (' . get_class($e) . ').');
+                    $error = "We couldn't reset your password right now. Please try again later.";
+                    http_response_code(500);
                 }
             }
         }
@@ -233,16 +233,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
         <?php endif; ?>
 
+        <?php if ($success): ?>
+            <div class="alert alert-success" role="status">
+                <i class="fa-solid fa-circle-check"></i>
+                <span><?= htmlspecialchars($success, ENT_QUOTES, 'UTF-8') ?></span>
+            </div>
+        <?php endif; ?>
+
         <form method="POST" action="reset_password.php">
-
             <?= csrfField() ?>
-
             <div class="field">
-
                 <label for="password">New password</label>
-
                 <div class="input-wrap">
-
                     <input
                         type="password"
                         id="password"
@@ -252,6 +254,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         required
                         minlength="8"
                         maxlength="72"
+                        data-password-strength
+                        data-msg-required="Please enter your new password."
+                        data-msg-password-weak="Password must meet the required security requirements."
+                        data-msg-maxlength="Password must meet the required security requirements."
                         autocomplete="new-password"
                         placeholder="Enter your new password"
                     >
@@ -267,21 +273,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </button>
 
                 </div>
-
                 <small class="field-hint">
                     At least 8 characters, with at least one letter and one number.
                 </small>
 
                 <?= fieldError($errors, 'password') ?>
-
             </div>
-
             <div class="field">
-
                 <label for="password_confirm">Confirm new password</label>
-
                 <div class="input-wrap">
-
                     <input
                         type="password"
                         id="password_confirm"
@@ -290,6 +290,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <?= invalidAttr($errors, 'password_confirm') ?>
                         required
                         maxlength="72"
+                        data-msg-required="Please confirm your new password."
+                        data-match="#password"
                         autocomplete="new-password"
                         placeholder="Confirm your new password"
                     >
@@ -305,18 +307,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </button>
 
                 </div>
-
                 <?= fieldError($errors, 'password_confirm') ?>
-
             </div>
-
             <button type="submit" class="btn btn-primary btn-lg btn-block">
                 <i class="fa-solid fa-lock"></i>
                 Reset Password
             </button>
-
         </form>
-
     </div>
 
 </main>

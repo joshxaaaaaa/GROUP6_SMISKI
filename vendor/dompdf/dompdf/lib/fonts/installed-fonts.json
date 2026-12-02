@@ -1,0 +1,9 @@
+{
+    "inter": {
+        "normal": "C:\\xampp\\htdocs\\GROUP6_SMISKI\\vendor\\dompdf\\dompdf\/lib\/fonts\/inter_normal_8941c42f358d4833ec113f2bd50fed36",
+        "bold": "inter_bold_05632ec3880b78df3e8b2dfae87dbc3a"
+    },
+    "fredoka": {
+        "600": "fredoka_600_36174bacd5397b2b5279cceda76495fc"
+    }
+}

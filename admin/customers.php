@@ -76,10 +76,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $orderCount = $db->prepare("SELECT COUNT(*) FROM orders WHERE customer_id = ?");
             $orderCount->execute([$id]);
-            if ((int)$orderCount->fetchColumn() > 0) {
+            $consentCount = $db->prepare("SELECT COUNT(*) FROM user_consents WHERE user_id = ?");
+            $consentCount->execute([$id]);
+            if ((int)$orderCount->fetchColumn() > 0 || (int)$consentCount->fetchColumn() > 0) {
                 $db->prepare("UPDATE users SET status = 'inactive' WHERE id = ? AND role = 'customer'")->execute([$id]);
-                logActivity($_SESSION['user_id'], 'CUSTOMER_UPDATED', "Deactivated customer ID $id (has order records)");
-                setFlash('success', 'This customer has existing orders, so the account was deactivated instead of deleted to keep order records intact.');
+                logActivity($_SESSION['user_id'], 'CUSTOMER_UPDATED', "Deactivated customer ID $id (has protected records)");
+                setFlash('success', 'This customer has protected order or consent history, so the account was deactivated instead of deleted.');
             } else {
                 $stmt = $db->prepare("DELETE FROM users WHERE id = ? AND role = 'customer'");
                 $stmt->execute([$id]);
@@ -150,6 +152,9 @@ require_once __DIR__ . '/includes/header.php';
                                     <button onclick='openEditModal(<?= jsonAttr($c) ?>)' class="btn btn-secondary btn-sm" title="Edit Customer">
                                         <i class="fa-solid fa-pen-to-square"></i> Edit
                                     </button>
+                                    <a href="customer_consents.php?id=<?= (int)$c['id'] ?>" class="btn btn-secondary btn-sm" title="View consent history">
+                                        <i class="fa-solid fa-file-shield"></i> Consent history
+                                    </a>
                                     <form method="POST" onsubmit="return confirm('Are you sure you want to delete this customer record?')">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="delete">

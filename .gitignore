@@ -1,2 +1,9 @@
-/config/mail.php
 /config/db.php
+/config/mail.php
+/config/*-local.php
+/config/*_local.php
+/config/secrets.php
+/config/secrets/
+.env
+.env.*
+!.env.example

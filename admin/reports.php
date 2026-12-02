@@ -105,6 +105,7 @@ require_once __DIR__ . '/includes/header.php';
         <h1>Analytics &amp; reports</h1>
         <p>Sales performance, inventory health, and customer activity at a glance.</p>
     </div>
+    <a class="btn btn-primary" href="export_report.php"><i class="fa-solid fa-file-csv"></i> Export Orders CSV</a>
 </div>
 
 <div class="kpi-grid">

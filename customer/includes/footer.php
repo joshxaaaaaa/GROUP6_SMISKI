@@ -1,7 +1,7 @@
 <div class="modal-overlay" id="contactModal" role="dialog" aria-modal="true" aria-labelledby="contactModalTitle" onclick="if (event.target === this) closeContactPane()">
     <div class="modal-card">
         <button type="button" class="modal-close" onclick="closeContactPane()" aria-label="Close">&times;</button>
-        <h3 id="contactModalTitle"><i class="fa-solid fa-paper-plane" style="color: var(--glow-deep);"></i> Contact us</h3>
+        <h3 id="contactModalTitle">Contact us</h3>
         <p class="muted" style="font-size: 0.92rem; margin-bottom: 1.4rem;">
             Send us a message and our support team will respond shortly.
         </p>
@@ -48,16 +48,18 @@
     </div>
 </div>
 
+<?php if (!defined('POLICY_DOCUMENT_PAGE')): ?>
 <footer class="site-footer">
-    <div class="site-footer-inner">
-        <p>&copy; <?= date('Y') ?> Project Smiski. All rights reserved.</p>
-        <nav class="footer-links" aria-label="Footer">
-            <a href="index.php">Products</a>
-            <a href="about.php">About Us</a>
-            <a href="orders.php">Track Orders</a>
+    <div class="site-footer-inner policy-footer-inner">
+        <nav class="footer-links" aria-label="Legal">
+            <a href="terms.php">Terms of Service</a>
+            <span aria-hidden="true">|</span>
+            <a href="privacy.php">Privacy Policy</a>
         </nav>
+        <p>&copy; <?= date('Y') ?> Project Smiski. All rights reserved.</p>
     </div>
 </footer>
+<?php endif; ?>
 
 <script>
 function openContactPane() {

@@ -7,6 +7,7 @@ use PHPMailer\PHPMailer\PHPMailer;
 
 require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/receipt_template.php';
 
 function sendOrderReceiptEmail($orderNumber, $customerId)
 {
@@ -44,102 +45,40 @@ function sendOrderReceiptEmail($orderNumber, $customerId)
         );
     };
 
-    $itemRows = '';
-
+    $emailItemRows = '';
+    $plainItemRows = [];
     foreach ($items as $item) {
-        $itemRows .= '
-        <tr>
-            <td>' . $escape($item['product_name']) . '</td>
-            <td>' . (int)$item['quantity'] . '</td>
-            <td>₱' . number_format((float)$item['price'], 2) . '</td>
-            <td>₱' . number_format((float)$item['subtotal'], 2) . '</td>
-        </tr>';
+        $productName = $escape($item['product_name']);
+        $quantity = (int)$item['quantity'];
+        $price = number_format((float)$item['price'], 2);
+        $itemSubtotal = number_format((float)$item['subtotal'], 2);
+        $emailItemRows .= "
+            <tr>
+                <td style='padding:8px 6px;border-bottom:1px solid #e8eee6;'>{$productName}</td>
+                <td style='padding:8px 6px;border-bottom:1px solid #e8eee6;text-align:center;'>{$quantity}</td>
+                <td style='padding:8px 6px;border-bottom:1px solid #e8eee6;text-align:right;'>&#8369;{$price}</td>
+                <td style='padding:8px 6px;border-bottom:1px solid #e8eee6;text-align:right;'>&#8369;{$itemSubtotal}</td>
+            </tr>
+        ";
+        $plainItemRows[] = '- ' . $item['product_name'] . ' x ' . $quantity
+            . ' @ PHP ' . $price . ' = PHP ' . $itemSubtotal;
     }
 
-    $html = '
-    <html>
-    <head>
-        <meta charset="UTF-8">
-        <style>
-            body {
-                font-family: DejaVu Sans, sans-serif;
-                font-size: 12px;
-                color: #333;
-            }
-
-            h2 {
-                color: #0D2F6A;
-                text-align: center;
-            }
-
-            .center {
-                text-align: center;
-            }
-
-            table {
-                width: 100%;
-                border-collapse: collapse;
-                margin-top: 20px;
-            }
-
-            th, td {
-                padding: 9px;
-                border-bottom: 1px solid #ddd;
-                text-align: left;
-            }
-
-            .total {
-                text-align: right;
-                margin-top: 20px;
-                line-height: 2;
-                font-weight: bold;
-                color: #0D2F6A;
-            }
-        </style>
-    </head>
-    <body>
-
-        <h2>Project Smiski</h2>
-        <p class="center">PURCHASE RECEIPT</p>
-
-        <p>
-            <b>Order Number:</b> ' . $escape($order['order_number']) . '<br>
-            <b>Customer:</b> ' . $escape($order['customer_name']) . '<br>
-            <b>Email:</b> ' . $escape($order['email']) . '<br>
-            <b>Date:</b> ' . $escape(date('F d, Y h:i A', strtotime($order['created_at']))) . '<br>
-            <b>Payment Method:</b> ' . $escape($order['payment_method']) . '
-        </p>
-
-        <table>
-            <tr>
-                <th>Product</th>
-                <th>Qty</th>
-                <th>Price</th>
-                <th>Subtotal</th>
-            </tr>
-
-            ' . $itemRows . '
-
-        </table>
-
-        <div class="total">
-            Subtotal: ₱' . number_format((float)$order['subtotal'], 2) . '<br>
-            Discount: -₱' . number_format((float)$order['discount_amount'], 2) . '<br>
-            Shipping: ₱' . number_format((float)$order['shipping_cost'], 2) . '<br>
-            Tax: ₱' . number_format((float)$order['tax_amount'], 2) . '<br>
-            <h3>Total: ₱' . number_format((float)$order['total_amount'], 2) . '</h3>
-        </div>
-
-        <p class="center">Thank you for shopping with Project Smiski!</p>
-
-    </body>
-    </html>';
+    $discountType = trim((string)($order['discount_type'] ?? ''));
+    $discountLabel = $discountType !== '' && strtolower($discountType) !== 'none'
+        ? 'Discount (' . $discountType . ')'
+        : 'Discount';
+    $escapedDiscountLabel = $escape($discountLabel);
+    $paymentStatus = receiptPaymentStatusLabel($order);
+    $orderStatus = ucfirst(strtolower((string)($order['status'] ?? 'pending')));
 
     $options = new Options();
-    $options->set('defaultFont', 'DejaVu Sans');
+    $options->set('defaultFont', 'Inter');
+    $options->setChroot([dirname(__DIR__)]);
 
     $dompdf = new Dompdf($options);
-    $dompdf->loadHtml($html, 'UTF-8');
+    $pdfHtml = renderOrderReceiptPdfHtml($order, $items);
+    $dompdf->loadHtml($pdfHtml, 'UTF-8');
     $dompdf->setPaper('A4', 'portrait');
     $dompdf->render();
 
@@ -170,20 +109,65 @@ function sendOrderReceiptEmail($orderNumber, $customerId)
 
     $mail->isHTML(true);
     $mail->Subject = 'Your Project Smiski Purchase Receipt';
+    $mail->addEmbeddedImage(
+        __DIR__ . '/../assets/ecommerce-logo.png',
+        'project-smiski-logo',
+        'ecommerce-logo.png',
+        'base64',
+        'image/png'
+    );
 
-    $mail->Body = '
-        <h2>Thank you for shopping with Project Smiski!</h2>
-        <p>Hello ' . $escape($order['customer_name']) . ',</p>
-        <p>Your order has been successfully placed.</p>
-        <p>Your purchase receipt is attached to this email as a PDF.</p>
-        <p>Order Number: <b>' . $escape($orderNumber) . '</b></p>
-        <p>Thank you for your purchase!</p>
-    ';
+    $mail->Body = "
+        <div style='margin:0;padding:32px 16px;background:#ffffff;font-family:Arial,sans-serif;color:#333333;'>
+            <div style='max-width:520px;margin:0 auto;text-align:center;'>
+                <img src='cid:project-smiski-logo' width='130' alt='Project Smiski' style='display:block;width:130px;max-width:130px;height:auto;margin:0 auto 8px;'>
+                <div style='margin:0 0 28px;color:#3F9B2B;font-size:20px;font-weight:600;'>Project Smiski</div>
+                <div style='text-align:left;'>
+                    <h1 style='margin:0 0 16px;font-size:22px;font-weight:600;color:#222222;'>Your order receipt</h1>
+                    <p style='margin:0 0 14px;line-height:1.6;'>Hello {$escape($order['customer_name'])}, thank you for your order.</p>
+                    <p style='margin:0 0 16px;line-height:1.6;'>Order number: <strong>{$escape($orderNumber)}</strong></p>
+                    <p style='margin:0 0 8px;line-height:1.6;'>Purchase summary</p>
+                    <table role='presentation' style='width:100%;margin-bottom:16px;border-collapse:collapse;font-size:13px;'>
+                        <thead>
+                            <tr style='background:#f8faf7;'>
+                                <th style='padding:8px 6px;text-align:left;'>Product</th>
+                                <th style='padding:8px 6px;text-align:center;'>Qty</th>
+                                <th style='padding:8px 6px;text-align:right;'>Price</th>
+                                <th style='padding:8px 6px;text-align:right;'>Subtotal</th>
+                            </tr>
+                        </thead>
+                        <tbody>{$emailItemRows}</tbody>
+                    </table>
+                    <table role='presentation' style='width:100%;margin-bottom:16px;border-collapse:collapse;font-size:13px;'>
+                        <tr><td style='padding:4px 0;'>Subtotal</td><td style='padding:4px 0;text-align:right;'>&#8369;" . number_format((float)$order['subtotal'], 2) . "</td></tr>
+                        <tr><td style='padding:4px 0;'>{$escapedDiscountLabel}</td><td style='padding:4px 0;text-align:right;'>-&#8369;" . number_format((float)$order['discount_amount'], 2) . "</td></tr>
+                        <tr><td style='padding:4px 0;'>Shipping</td><td style='padding:4px 0;text-align:right;'>&#8369;" . number_format((float)$order['shipping_cost'], 2) . "</td></tr>
+                        <tr><td style='padding:4px 0;'>Tax</td><td style='padding:4px 0;text-align:right;'>&#8369;" . number_format((float)$order['tax_amount'], 2) . "</td></tr>
+                        <tr><td style='padding:8px 0;border-top:1px solid #e8eee6;font-weight:700;'>Total amount</td><td style='padding:8px 0;border-top:1px solid #e8eee6;text-align:right;font-weight:700;'>&#8369;" . number_format((float)$order['total_amount'], 2) . "</td></tr>
+                    </table>
+                    <p style='margin:0 0 8px;line-height:1.6;'><strong>Payment method:</strong> {$escape($order['payment_method'])}</p>
+                    <p style='margin:0 0 8px;line-height:1.6;'><strong>Payment status:</strong> {$escape($paymentStatus)}</p>
+                    <p style='margin:0 0 16px;line-height:1.6;'><strong>Order status:</strong> {$escape($orderStatus)}</p>
+                    <p style='margin:0 0 16px;line-height:1.6;'>Your PDF receipt is attached for your records.</p>
+                    <p style='margin:0;line-height:1.6;color:#666666;'>Thank you for shopping with Project Smiski!</p>
+                </div>
+            </div>
+        </div>
+    ";
 
-    $mail->AltBody = 
-        "Thank you for shopping with Project Smiski!\n" .
-        "Your order receipt is attached as a PDF.\n" .
-        "Order Number: " . $orderNumber;
+    $mail->AltBody =
+        "Thank you for your order.\n"
+        . "Order Number: " . $orderNumber . "\n"
+        . "Purchase summary:\n" . implode("\n", $plainItemRows) . "\n"
+        . "Subtotal: PHP " . number_format((float)$order['subtotal'], 2) . "\n"
+        . $discountLabel . ": PHP " . number_format((float)$order['discount_amount'], 2) . "\n"
+        . "Shipping: PHP " . number_format((float)$order['shipping_cost'], 2) . "\n"
+        . "Tax: PHP " . number_format((float)$order['tax_amount'], 2) . "\n"
+        . "Total amount: PHP " . number_format((float)$order['total_amount'], 2) . "\n"
+        . "Payment method: " . $order['payment_method'] . "\n"
+        . "Payment status: " . $paymentStatus . "\n"
+        . "Order status: " . $orderStatus . "\n"
+        . "Your PDF receipt is attached.";
 
     $safeOrderNumber = preg_replace(
         '/[^A-Za-z0-9_-]/',

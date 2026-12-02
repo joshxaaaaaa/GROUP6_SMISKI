@@ -68,7 +68,7 @@ require_once __DIR__ . '/includes/header.php';
                 <div class="hero-copy">
                     <span class="hero-kicker"><i class="fa-solid fa-lightbulb"></i> Glow-in-the-dark</span>
                     <h1>Luminous room companions</h1>
-                    <p>They absorb light during the day and give off a soft, comforting green glow when you turn the lights off. Try the Lights off switch up top.</p>
+                    <p>They absorb light during the day and give off a soft, comforting green glow when you turn the lights off. Try the theme toggle up top.</p>
                     <a href="index.php" class="btn btn-primary btn-lg"><i class="fa-solid fa-lightbulb"></i> Explore the catalog</a>
                 </div>
                 <?php $h = $heroImg(2); ?>

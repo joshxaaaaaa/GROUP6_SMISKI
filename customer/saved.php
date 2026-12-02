@@ -122,13 +122,10 @@ require_once __DIR__ . '/includes/header.php';
 
     <div class="page-head" style="margin-bottom: 1rem;">
         <div>
-            <span class="hero-kicker"><i class="fa-solid fa-heart" aria-hidden="true"></i> My account</span>
-            <h1>Saved Lists</h1>
+            <h1>Saved List</h1>
             <p>Figures you saved for later. Prices and availability always show the latest details.</p>
         </div>
     </div>
-    <?php require __DIR__ . '/includes/account_nav.php'; ?>
-
     <?php if ($pageError !== ''): ?>
         <div style="margin-top: 1.25rem;"><?= alertBox('error', $pageError) ?></div>
     <?php else: ?>

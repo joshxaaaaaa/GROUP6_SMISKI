@@ -294,7 +294,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (Throwable $emailException) {
                 error_log(
                     'Project Smiski receipt email failed for order '
-                    . $orderNum . ': ' . $emailException->getMessage()
+                    . $orderNum . ' (' . get_class($emailException) . ').'
                 );
             }
 

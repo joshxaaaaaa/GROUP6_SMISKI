@@ -129,13 +129,10 @@ require_once __DIR__ . '/includes/header.php';
 
     <div class="page-head" style="margin-bottom: 1rem;">
         <div>
-            <span class="hero-kicker"><i class="fa-solid fa-user-gear"></i> My account</span>
             <h1>My profile</h1>
             <p>View your account details and keep your contact and delivery information up to date.</p>
         </div>
     </div>
-    <?php require __DIR__ . '/includes/account_nav.php'; ?>
-
     <div style="margin-top: 1.25rem;">
         <?= alertBox('success', $successMessage) ?>
         <?= alertBox('error', $formError) ?>

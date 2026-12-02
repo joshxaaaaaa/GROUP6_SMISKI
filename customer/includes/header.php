@@ -67,9 +67,8 @@ $accountActive = in_array($current_page, $accountPages, true);
         <div class="nav-spacer"></div>
 
         <div class="nav-actions">
-            <button type="button" class="nav-theme" id="lampToggle" aria-pressed="false" aria-label="Glow Mode" title="Switch to Glow Mode">
-                <i class="fa-solid fa-sun nav-theme-day" aria-hidden="true"></i>
-                <i class="fa-solid fa-moon nav-theme-glow" aria-hidden="true"></i>
+            <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false" aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
+                <i class="theme-toggle-icon fa-solid fa-sun" aria-hidden="true"></i>
             </button>
 
             <?php if ($isAdminView): ?>
@@ -109,7 +108,7 @@ $accountActive = in_array($current_page, $accountPages, true);
                             <a href="profile.php" <?= $navAttrs('nav-account-item', ['profile.php', 'change_password.php']) ?>><i class="fa-solid fa-user-gear" aria-hidden="true"></i> Profile Settings</a>
                         <?php endif; ?>
                         <?php if (!$isAdminView): ?>
-                            <a href="saved.php" <?= $navAttrs('nav-account-item', ['saved.php']) ?>><i class="fa-solid fa-heart" aria-hidden="true"></i> Saved Lists</a>
+                            <a href="saved.php" <?= $navAttrs('nav-account-item', ['saved.php']) ?>><i class="fa-solid fa-heart" aria-hidden="true"></i> Saved List</a>
                         <?php endif; ?>
                         <a href="orders.php" <?= $navAttrs('nav-account-item', ['orders.php']) ?>><i class="fa-solid fa-receipt" aria-hidden="true"></i> Track Orders</a>
                         <a href="messages.php" <?= $navAttrs('nav-account-item', ['messages.php']) ?>><i class="fa-solid fa-comments" aria-hidden="true"></i> My Messages</a>
@@ -161,10 +160,8 @@ $accountActive = in_array($current_page, $accountPages, true);
     </nav>
 
     <div class="drawer-theme">
-        <span>Glow Mode</span>
-        <button type="button" class="nav-theme drawer-lamp" aria-pressed="false" aria-label="Glow Mode" title="Switch to Glow Mode">
-            <i class="fa-solid fa-sun nav-theme-day" aria-hidden="true"></i>
-            <i class="fa-solid fa-moon nav-theme-glow" aria-hidden="true"></i>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false" aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
+            <i class="theme-toggle-icon fa-solid fa-sun" aria-hidden="true"></i>
         </button>
     </div>
 
@@ -232,6 +229,7 @@ if ($globalFlashSuccess !== '' || $globalFlashError !== ''):
 
 <script src="../assets/js/form-validation.js"></script>
 <script src="../assets/js/saved-list.js"></script>
+<script src="../assets/js/theme-toggle.js"></script>
 <script>
 window.CSRF_TOKEN = <?= json_encode(csrfToken()) ?>;
 
@@ -405,25 +403,4 @@ function closeNavAccount(restoreFocus) {
     }
 })();
 
-(function () {
-    const buttons = document.querySelectorAll('#lampToggle, .drawer-lamp');
-    if (!buttons.length) return;
-    const root = document.documentElement;
-    function sync() {
-        const glow = root.getAttribute('data-theme') === 'glow';
-        buttons.forEach(function (b) {
-            b.setAttribute('aria-pressed', glow ? 'true' : 'false');
-            b.setAttribute('title', glow ? 'Switch to Day Mode' : 'Switch to Glow Mode');
-        });
-    }
-    sync();
-    buttons.forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            const glow = root.getAttribute('data-theme') === 'glow';
-            if (glow) { root.removeAttribute('data-theme'); } else { root.setAttribute('data-theme', 'glow'); }
-            try { localStorage.setItem('smiski-theme', glow ? 'day' : 'glow'); } catch (e) {}
-            sync();
-        });
-    });
-})();
 </script>

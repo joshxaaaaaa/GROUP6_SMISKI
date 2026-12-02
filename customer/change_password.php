@@ -97,8 +97,6 @@ require_once __DIR__ . '/includes/header.php';
             <p>Choose a strong password that you don't use for other websites.</p>
         </div>
     </div>
-    <?php require __DIR__ . '/includes/account_nav.php'; ?>
-
     <div style="margin-top: 1.25rem;">
         <?= alertBox('success', $successMessage) ?>
         <?= alertBox('error', $formError) ?>

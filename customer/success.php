@@ -26,12 +26,25 @@ unset($_SESSION['latest_order']);
 
 <main class="success-wrap">
     <div class="success-card">
+        <a href="home.php" class="success-store-link" aria-label="Back to the store" title="Back to the store">
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+        </a>
+
         <div class="success-badge"><i class="fa-solid fa-check"></i></div>
 
         <h1 style="font-size: 1.8rem; margin-bottom: .5rem;">Order placed!</h1>
-        <p class="muted">Thank you for your purchase. Your order has been placed and is now being processed.</p>
+        <p class="muted">Thank you for your purchase. Your order has been placed. You can track its status below.</p>
 
         <?php if ($orderInfo): ?>
+            <?php $receiptEmailSent = !empty($orderInfo['receipt_email_sent']); ?>
+            <div class="alert <?= $receiptEmailSent ? 'alert-success' : 'alert-warning' ?>" role="<?= $receiptEmailSent ? 'status' : 'alert' ?>" style="margin-top: 1rem; text-align: left;">
+                <i class="fa-solid <?= $receiptEmailSent ? 'fa-circle-check' : 'fa-circle-exclamation' ?>" aria-hidden="true"></i>
+                <span>
+                    <?= $receiptEmailSent
+                        ? 'Your PDF receipt was emailed to your registered email address.'
+                        : 'We could not email your receipt. You can still download it below or from your order history.' ?>
+                </span>
+            </div>
             <div class="receipt">
                 <div class="row">
                     <span>Order number</span>
@@ -69,11 +82,7 @@ unset($_SESSION['latest_order']);
                 <i class="fa-solid fa-truck-fast"></i> Track my order
             </a>
 
-            <a href="home.php" class="btn btn-secondary btn-block">
-                <i class="fa-solid fa-house"></i> Back to the store
-            </a>
-
-</div>
+        </div>
     </div>
 </main>
 

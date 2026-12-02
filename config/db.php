@@ -219,4 +219,51 @@ function persistCart() {
     }
 }
 
+function enforceCurrentPolicyConsent(): void
+{
+    if (PHP_SAPI === 'cli' || !isCustomerLoggedIn() || isAdminLoggedIn()) {
+        return;
+    }
+
+    $scriptPath = realpath($_SERVER['SCRIPT_FILENAME'] ?? '');
+    $customerPath = realpath(__DIR__ . '/../customer');
+    if ($scriptPath === false || $customerPath === false) {
+        return;
+    }
+
+    $scriptPath = strtolower(str_replace('\\', '/', $scriptPath));
+    $customerPrefix = rtrim(strtolower(str_replace('\\', '/', $customerPath)), '/') . '/';
+    if (strpos($scriptPath, $customerPrefix) !== 0) {
+        return;
+    }
+
+    $page = basename($scriptPath);
+    if (in_array($page, ['consent.php', 'terms.php', 'privacy.php', 'logout.php'], true)) {
+        return;
+    }
+
+    require_once __DIR__ . '/policy_consent.php';
+
+    try {
+        if (!hasCurrentPolicyConsent(getDB(), (int)$_SESSION['user_id'])) {
+            if (isAjaxRequest()) {
+                jsonResponse(403, [
+                    'success' => false,
+                    'message' => 'Please review and accept the current Terms of Service and Privacy Policy to continue.',
+                    'redirect' => 'consent.php'
+                ]);
+            }
+
+            header('Location: consent.php');
+            exit;
+        }
+    } catch (Throwable $e) {
+        error_log('Policy consent gate failed (' . get_class($e) . ').');
+        renderErrorPage(503, MSG_SERVER_ERROR);
+        exit;
+    }
+}
+
+enforceCurrentPolicyConsent();
+
 enforceCsrfOnPost();
