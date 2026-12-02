@@ -3,6 +3,7 @@ $accountPage = basename($_SERVER['PHP_SELF']);
 $accountLinks = [
     'profile.php' => ['fa-solid fa-id-card', 'My Profile'],
     'change_password.php' => ['fa-solid fa-key', 'Change Password'],
+    'saved.php' => ['fa-solid fa-heart', 'Saved Lists'],
     'orders.php' => ['fa-solid fa-receipt', 'My Orders'],
     'messages.php' => ['fa-solid fa-comments', 'My Messages'],
 ];

@@ -271,6 +271,14 @@ require_once __DIR__ . '/includes/header.php';
                                         <span class="price" style="font-size:1.35rem;">₱<?= number_format($order['total_amount'], 2) ?></span>
                                     </div>
                                 </div>
+                                <?php if ($isCustomer): ?>
+                                    <a href="receipt.php?order_number=<?= rawurlencode($order['order_number']) ?>"
+                                    class="btn btn-secondary btn-block"
+                                    style="margin-top: 1rem;">
+                                    <i class="fa-solid fa-file-pdf"></i>
+                                        Download Receipt
+                                    </a>
+                                <?php endif; ?>
                             </div>
 
                         </div>

@@ -43,7 +43,7 @@ $navAttrs = function (string $class, array $pages) use ($current_page) {
     $on = in_array($current_page, $pages, true);
     return 'class="' . $class . ($on ? ' active' : '') . '"' . ($on ? ' aria-current="page"' : '');
 };
-$accountPages = ['profile.php', 'change_password.php', 'orders.php', 'messages.php'];
+$accountPages = ['profile.php', 'change_password.php', 'saved.php', 'orders.php', 'messages.php'];
 $accountActive = in_array($current_page, $accountPages, true);
 ?>
 <header class="site-nav<?= $isAdminView ? ' is-admin' : '' ?>">
@@ -107,6 +107,9 @@ $accountActive = in_array($current_page, $accountPages, true);
                             <a href="../admin/index.php" class="nav-account-item"><i class="fa-solid fa-gauge" aria-hidden="true"></i> Admin Dashboard</a>
                         <?php elseif ($isSignedIn): ?>
                             <a href="profile.php" <?= $navAttrs('nav-account-item', ['profile.php', 'change_password.php']) ?>><i class="fa-solid fa-user-gear" aria-hidden="true"></i> Profile Settings</a>
+                        <?php endif; ?>
+                        <?php if (!$isAdminView): ?>
+                            <a href="saved.php" <?= $navAttrs('nav-account-item', ['saved.php']) ?>><i class="fa-solid fa-heart" aria-hidden="true"></i> Saved Lists</a>
                         <?php endif; ?>
                         <a href="orders.php" <?= $navAttrs('nav-account-item', ['orders.php']) ?>><i class="fa-solid fa-receipt" aria-hidden="true"></i> Track Orders</a>
                         <a href="messages.php" <?= $navAttrs('nav-account-item', ['messages.php']) ?>><i class="fa-solid fa-comments" aria-hidden="true"></i> My Messages</a>
@@ -202,6 +205,19 @@ if ($globalFlashSuccess !== '' || $globalFlashError !== ''):
         </form>
     </div>
 </div>
+<?php else: ?>
+<div class="modal-overlay" id="savePromptModal" role="dialog" aria-modal="true" aria-labelledby="savePromptTitle" aria-describedby="savePromptText" onclick="if (event.target === this) closeSavePrompt()">
+    <div class="modal-card save-prompt">
+        <button type="button" class="save-prompt-close" onclick="closeSavePrompt()" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        <div class="es-icon save-prompt-icon"><i class="fa-solid fa-heart" aria-hidden="true"></i></div>
+        <h3 id="savePromptTitle">Log in to save products</h3>
+        <p id="savePromptText">Log in to save <strong id="savePromptProduct">this product</strong> to your list. We'll add it for you as soon as you're signed in.</p>
+        <div class="save-prompt-actions">
+            <a href="login.php" class="btn btn-primary btn-block">Log In</a>
+            <a href="register.php" class="btn btn-secondary btn-block">Create an account</a>
+        </div>
+    </div>
+</div>
 <?php endif; ?>
 
 <div id="cartToast" role="status" aria-live="polite">
@@ -215,6 +231,7 @@ if ($globalFlashSuccess !== '' || $globalFlashError !== ''):
 </div>
 
 <script src="../assets/js/form-validation.js"></script>
+<script src="../assets/js/saved-list.js"></script>
 <script>
 window.CSRF_TOKEN = <?= json_encode(csrfToken()) ?>;
 

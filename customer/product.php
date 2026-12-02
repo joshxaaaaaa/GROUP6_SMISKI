@@ -184,6 +184,9 @@ require_once __DIR__ . '/includes/header.php';
                     Currently out of stock
                 </button>
             <?php endif; ?>
+            <?php if (!isAdminLoggedIn()): ?>
+                <div class="pd-save"><?= renderSaveButton($product, 'text') ?></div>
+            <?php endif; ?>
         </div>
 
     </div>

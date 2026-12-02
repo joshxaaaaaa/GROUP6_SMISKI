@@ -221,6 +221,7 @@ require_once __DIR__ . '/includes/header.php';
                             <i class="fa-solid fa-box-open ph-icon"></i>
                         <?php endif; ?>
                     </a>
+                    <?= renderSaveButton($product) ?>
 
                     <div class="pc-body">
                         <div class="pc-top">

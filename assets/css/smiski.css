@@ -748,3 +748,56 @@ html[data-theme="glow"] .about-hero { background: radial-gradient(ellipse at 50%
 .team-photo img { width: 100%; height: 100%; object-fit: cover; }
 .team-card h3 { font-size: 1.08rem; }
 .team-card p { font-size: .86rem; font-weight: 600; line-height: 1.4; }
+
+.product-card { position: relative; }
+.save-form { margin: 0; }
+.save-form-icon { position: absolute; top: .7rem; right: .7rem; z-index: 2; }
+.save-btn-icon {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%;
+    border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 90%, transparent);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    color: var(--ink-soft); font-size: 1.05rem; cursor: pointer; box-shadow: var(--shadow-sm);
+    transition: transform .18s ease, color .18s, border-color .18s, background-color .18s;
+}
+.save-btn-icon:hover { color: var(--glow-deep); border-color: var(--glow-deep); transform: scale(1.06); }
+.save-btn .save-icon-on, .save-btn .save-label-on { display: none; }
+.save-btn.is-saved .save-icon-on, .save-btn.is-saved .save-label-on { display: inline; }
+.save-btn.is-saved .save-icon-off, .save-btn.is-saved .save-label-off { display: none; }
+.save-btn-icon.is-saved { color: var(--glow-deep); border-color: var(--glow-deep); background: var(--ok-bg); }
+html[data-theme="glow"] .save-btn-icon.is-saved { color: var(--glow-2); background: rgba(126,217,87,.16); box-shadow: 0 0 14px rgba(126,217,87,.35); }
+.save-btn.is-busy { opacity: .6; cursor: progress; }
+.save-btn.just-saved i { animation: savePop .35s ease; }
+@keyframes savePop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.save-btn:focus-visible { outline: 2px solid var(--glow-deep); outline-offset: 2px; }
+.pd-save { margin-top: .75rem; }
+.save-btn-text { gap: .55rem; }
+.save-btn-text i { color: var(--glow-deep); }
+.save-btn-text.is-saved { color: var(--ok-fg); border-color: var(--glow-deep); background: var(--ok-bg); }
+html[data-theme="glow"] .save-btn-text.is-saved { color: var(--glow-2); background: rgba(126,217,87,.14); }
+
+.saved-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem 1rem; margin: 1.25rem 0 1rem; }
+.saved-toolbar[hidden], .saved-empty[hidden] { display: none; }
+.saved-count { font-weight: 600; color: var(--ink-soft); }
+.saved-empty { margin-top: 1.25rem; }
+.saved-grid { list-style: none; margin: 0; padding: 0; }
+.saved-date { margin-top: -.2rem; font-size: .8rem; color: var(--ink-faint); }
+.saved-item .pc-actions { margin-bottom: .5rem; }
+.saved-item .saved-remove { min-height: 2.75rem; color: var(--ink-soft); }
+.saved-item .saved-remove:hover { background: var(--bad-bg); color: var(--bad-fg); }
+.saved-item.is-unavailable .pedestal img { filter: grayscale(1) opacity(.5); }
+.saved-item.is-removing { opacity: 0; transform: scale(.96); transition: opacity .25s ease, transform .25s ease; }
+
+.save-prompt { max-width: 420px; text-align: center; }
+.save-prompt-close { position: absolute; top: .7rem; right: .7rem; width: 2.75rem; height: 2.75rem; border: none; border-radius: 50%; background: transparent; color: var(--ink-soft); font-size: 1.05rem; cursor: pointer; }
+.save-prompt-close:hover { background: var(--bg-alt); color: var(--ink); }
+.save-prompt-icon { width: 60px; height: 60px; margin: 0 auto 1rem; border-radius: 50%; display: grid; place-items: center; background: var(--surface-tint); color: var(--glow-deep); font-size: 1.4rem; border: 1px solid var(--line); }
+.save-prompt p { margin-bottom: 1.4rem; color: var(--ink-soft); }
+.save-prompt p strong { color: var(--ink); }
+.save-prompt-actions { display: flex; flex-direction: column; gap: .6rem; }
+
+@media (prefers-reduced-motion: reduce) {
+    .save-btn.just-saved i { animation: none; }
+    .save-btn-icon:hover { transform: none; }
+    .saved-item.is-removing { transition: none; }
+}

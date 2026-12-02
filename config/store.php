@@ -367,3 +367,158 @@ function renderStars($rating, $size = '1rem') {
     }
     return $html . '</span>';
 }
+
+const MSG_SAVE_LOGIN = 'Please log in to save products to your list.';
+const MSG_SAVE_ADMIN = 'Saved lists are only available for customer accounts.';
+const MSG_SAVE_UNAVAILABLE = 'Sorry, this product could not be found or is no longer available.';
+
+function ensureSavedProductsTable() {
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    getDB()->exec("
+        CREATE TABLE IF NOT EXISTS saved_products (
+            id INT PRIMARY KEY AUTO_INCREMENT,
+            user_id INT NOT NULL,
+            product_id INT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_saved_user_product (user_id, product_id),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    $ready = true;
+}
+
+function isSavedListCustomer() {
+    return isset($_SESSION['user_id']) && ($_SESSION['user_role'] ?? '') === 'customer';
+}
+
+function getSavedProductIds($userId) {
+    try {
+        ensureSavedProductsTable();
+        $stmt = getDB()->prepare("SELECT product_id FROM saved_products WHERE user_id = ?");
+        $stmt->execute([(int)$userId]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    } catch (Exception $e) {
+        logAppError('Loading saved product ids failed', $e);
+        return [];
+    }
+}
+
+function currentSavedProductIds() {
+    static $ids = null;
+    if ($ids === null) {
+        $ids = isSavedListCustomer() ? array_flip(getSavedProductIds((int)$_SESSION['user_id'])) : [];
+    }
+    return $ids;
+}
+
+function findSavableProduct($productId) {
+    $stmt = getDB()->prepare("SELECT id, name FROM products WHERE id = ? AND status = 'active'");
+    $stmt->execute([(int)$productId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
+function isProductSaved($userId, $productId) {
+    ensureSavedProductsTable();
+    $stmt = getDB()->prepare("SELECT COUNT(*) FROM saved_products WHERE user_id = ? AND product_id = ?");
+    $stmt->execute([(int)$userId, (int)$productId]);
+    return (int)$stmt->fetchColumn() > 0;
+}
+
+function addSavedProduct($userId, $productId) {
+    if (isProductSaved($userId, $productId)) {
+        return false;
+    }
+    try {
+        getDB()->prepare("INSERT INTO saved_products (user_id, product_id) VALUES (?, ?)")->execute([(int)$userId, (int)$productId]);
+        return true;
+    } catch (PDOException $e) {
+        if (isProductSaved($userId, $productId)) {
+            return false;
+        }
+        throw $e;
+    }
+}
+
+function removeSavedProduct($userId, $productId) {
+    ensureSavedProductsTable();
+    $stmt = getDB()->prepare("DELETE FROM saved_products WHERE user_id = ? AND product_id = ?");
+    $stmt->execute([(int)$userId, (int)$productId]);
+    return $stmt->rowCount() > 0;
+}
+
+function countSavedProducts($userId) {
+    ensureSavedProductsTable();
+    $stmt = getDB()->prepare("SELECT COUNT(*) FROM saved_products sp INNER JOIN products p ON p.id = sp.product_id WHERE sp.user_id = ?");
+    $stmt->execute([(int)$userId]);
+    return (int)$stmt->fetchColumn();
+}
+
+function getSavedProducts($userId) {
+    ensureSavedProductsTable();
+    $stmt = getDB()->prepare("
+        SELECT p.id, p.name, p.price, p.stock_quantity, p.image, p.status, c.name AS category_name, sp.created_at AS saved_at
+        FROM saved_products sp
+        INNER JOIN products p ON p.id = sp.product_id
+        LEFT JOIN categories c ON c.id = p.category_id
+        WHERE sp.user_id = ?
+        ORDER BY sp.created_at DESC, sp.id DESC
+    ");
+    $stmt->execute([(int)$userId]);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+function savedAvailability(array $product) {
+    $stock = (int)($product['stock_quantity'] ?? 0);
+    if (($product['status'] ?? 'active') !== 'active') {
+        return ['out', 'No longer available'];
+    }
+    if ($stock <= 0) {
+        return ['out', 'Sold out'];
+    }
+    if ($stock <= 5) {
+        return ['low', 'Low stock · ' . $stock . ' left'];
+    }
+    return ['in', 'In stock'];
+}
+
+function savedReturnTarget($value) {
+    return (is_string($value) && preg_match('/^[a-z_]+\.php(\?[A-Za-z0-9_\-=&%.+]*)?$/', $value)) ? $value : null;
+}
+
+function currentSavedReturnTarget() {
+    $query = (string)($_SERVER['QUERY_STRING'] ?? '');
+    return savedReturnTarget(basename($_SERVER['PHP_SELF'] ?? '') . ($query !== '' ? '?' . $query : '')) ?? savedReturnTarget(basename($_SERVER['PHP_SELF'] ?? '')) ?? 'index.php';
+}
+
+function renderSaveButton(array $product, $variant = 'icon') {
+    if (isAdminLoggedIn()) {
+        return '';
+    }
+    $id = (int)$product['id'];
+    $name = (string)($product['name'] ?? '');
+    $saved = isset(currentSavedProductIds()[$id]);
+    $esc = function ($value) {
+        return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+    };
+    $html = '<form method="POST" action="saved.php" class="save-form save-form-' . $esc($variant) . '" data-product-id="' . $id . '" data-product-name="' . $esc($name) . '">'
+        . csrfField()
+        . '<input type="hidden" name="action" value="' . ($saved ? 'remove' : 'save') . '">'
+        . '<input type="hidden" name="product_id" value="' . $id . '">'
+        . '<input type="hidden" name="return_to" value="' . $esc(currentSavedReturnTarget()) . '">';
+    if ($variant === 'text') {
+        $html .= '<button type="submit" class="btn btn-secondary btn-block save-btn save-btn-text' . ($saved ? ' is-saved' : '') . '" aria-pressed="' . ($saved ? 'true' : 'false') . '">'
+            . '<i class="fa-regular fa-heart save-icon-off" aria-hidden="true"></i><i class="fa-solid fa-heart save-icon-on" aria-hidden="true"></i>'
+            . '<span class="save-label-off">Save to list</span><span class="save-label-on">Saved to list</span>'
+            . '</button>';
+    } else {
+        $html .= '<button type="submit" class="save-btn save-btn-icon' . ($saved ? ' is-saved' : '') . '" aria-pressed="' . ($saved ? 'true' : 'false') . '" aria-label="' . $esc('Save ' . $name) . '" title="' . ($saved ? 'Remove from saved list' : 'Save to list') . '">'
+            . '<i class="fa-regular fa-heart save-icon-off" aria-hidden="true"></i><i class="fa-solid fa-heart save-icon-on" aria-hidden="true"></i>'
+            . '</button>';
+    }
+    return $html . '</form>';
+}

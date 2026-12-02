@@ -281,6 +281,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $db->commit();
 
+            $receiptEmailSent = false;
+
+            try {
+                require_once __DIR__ . '/../config/receipt_email.php';
+
+                $receiptEmailSent = sendOrderReceiptEmail(
+                    $orderNum,
+                    $customerId
+                );
+
+            } catch (Throwable $emailException) {
+                error_log(
+                    'Project Smiski receipt email failed for order '
+                    . $orderNum . ': ' . $emailException->getMessage()
+                );
+            }
+
             if (function_exists('logActivity')) {
                 $discountNote = $discountId !== null ? " with " . $discountType . " (-₱" . number_format($discountAmount, 2) . ")" : "";
                 logActivity($_SESSION['user_id'], 'ORDER_PLACED', "Order $orderNum placed for total amount ₱" . number_format($totalAmount, 2) . $discountNote);
@@ -291,7 +308,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['latest_order'] = [
                 'order_number' => $orderNum,
                 'total_amount' => $totalAmount,
-                'payment_method' => $paymentMethod
+                'payment_method' => $paymentMethod,
+                'receipt_email_sent' => $receiptEmailSent
             ];
 
             header("Location: success.php", true, 303);

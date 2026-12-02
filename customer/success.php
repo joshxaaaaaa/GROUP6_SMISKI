@@ -56,9 +56,24 @@ unset($_SESSION['latest_order']);
         <?php endif; ?>
 
         <div style="display: flex; flex-direction: column; gap: .65rem;">
-            <a href="orders.php" class="btn btn-primary btn-lg btn-block"><i class="fa-solid fa-truck-fast"></i> Track my order</a>
-            <a href="home.php" class="btn btn-secondary btn-block"><i class="fa-solid fa-house"></i> Back to the store</a>
-        </div>
+
+            <?php if ($orderInfo): ?>
+                <a href="receipt.php?order_number=<?= rawurlencode($orderInfo['order_number']) ?>"
+                    class="btn btn-secondary btn-block">
+                    <i class="fa-solid fa-file-pdf"></i>
+                    Download Receipt
+                </a>
+            <?php endif; ?>
+
+            <a href="orders.php" class="btn btn-primary btn-lg btn-block">
+                <i class="fa-solid fa-truck-fast"></i> Track my order
+            </a>
+
+            <a href="home.php" class="btn btn-secondary btn-block">
+                <i class="fa-solid fa-house"></i> Back to the store
+            </a>
+
+</div>
     </div>
 </main>
 
