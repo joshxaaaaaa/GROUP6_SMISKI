@@ -4,6 +4,10 @@ ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/policy_consent.php';
+// Load the mailer before any account is created, so a load failure cannot leave
+// behind a committed account that never received a verification code.
+require_once __DIR__ . '/../config/email_verification.php';
+require_once __DIR__ . '/../config/ph_address.php';
 
 if (isset($_SESSION['user_id'])) {
     header("Location: " . (isAdminLoggedIn() ? '../admin/index.php' : 'index.php'));
@@ -45,13 +49,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'required' => 'Please confirm your password.'
         ]);
         $phone = $v->phone('phone');
-        $address = $v->text('address', [
-            'required' => true,
-            'min' => 5,
-            'max' => 500,
-            'multiline' => true,
-            'minMessage' => 'Please enter your complete delivery address (at least 5 characters).'
-        ]);
+        $phAddress = validatePhAddress($v, $_POST);
+        $address = $phAddress['full'];
 
         $errors = $v->errors();
         if (($_POST['policy_consent'] ?? '') !== '1') {
@@ -63,9 +62,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $old = [
             'name' => $name,
             'email' => $email,
-            'phone' => $phone,
-            'address' => $address
-        ];
+            'phone' => $phone
+        ] + array_intersect_key($phAddress, phAddressBlank());
 
         $db = null;
 
@@ -115,19 +113,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new RuntimeException('Unable to hash registration password.');
                     }
 
+                    $addressColumns = phAddressColumns($phAddress);
                     $stmt = $db->prepare("
                         INSERT INTO users
                             (full_name, email, password, address, phone,
+                             " . implode(', ', array_keys($addressColumns)) . ",
                              role, status, email_verified_at)
-                        VALUES (?, ?, ?, ?, ?, 'customer', 'inactive', NULL)
+                        VALUES (?, ?, ?, ?, ?, " . implode(', ', array_fill(0, count($addressColumns), '?')) . ", 'customer', 'inactive', NULL)
                     ");
-                    $stmt->execute([
+                    $stmt->execute(array_merge([
                         $name,
                         $email,
                         $hashedPassword,
                         $address,
                         $phone
-                    ]);
+                    ], array_values($addressColumns)));
 
                     $newUserId = (int)$db->lastInsertId();
                     if (!recordPolicyConsent($db, $newUserId, 'website_registration')) {
@@ -141,7 +141,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['pending_verification_email'] = $email;
                     unset($_SESSION['cart_synced_for']);
 
-                    require_once __DIR__ . '/../config/email_verification.php';
                     $otpResult = sendVerificationOTP($newUserId, $email, $name, true);
 
                     if ($otpResult['status'] === 'sent') {
@@ -172,9 +171,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $_SESSION['registration_retry'] = [
                                 'name' => $name,
                                 'email' => $email,
-                                'phone' => $phone,
-                                'address' => $address
-                            ];
+                                'phone' => $phone
+                            ] + array_intersect_key($phAddress, phAddressBlank());
                             setFlash('error', "We couldn't send your verification code right now. Please try again later.");
                             header("Location: register.php");
                             exit;
@@ -302,11 +300,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <?= fieldError($errors, 'phone') ?>
             </div>
 
-            <div class="field">
-                <label for="address">Delivery address</label>
-                <textarea id="address" name="address" class="textarea<?= invalidClass($errors, 'address') ?>"<?= invalidAttr($errors, 'address') ?> rows="3" required minlength="5" maxlength="500" data-msg-required="This field is required." data-counter placeholder="Complete delivery address..."><?= oldValue($old, 'address') ?></textarea>
-                <?= fieldError($errors, 'address') ?>
-            </div>
+            <span class="label">Delivery address</span>
+            <?= renderPhAddressFields(array_intersect_key($old, phAddressBlank()), $errors, ['idPrefix' => 'addr_']) ?>
 
             <div class="field">
                 <div id="policyConsentRow" style="display:flex; align-items:flex-start; gap:.55rem;">
@@ -363,6 +358,7 @@ function clearForm() {
 }
 </script>
 <script src="../assets/js/form-validation.js"></script>
+<script src="../assets/js/ph-address.js"></script>
 <script src="../assets/js/theme-toggle.js"></script>
 
 </body>

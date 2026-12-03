@@ -1,10 +1,10 @@
 <?php
 
 return [
-    'host'       => 'smtp.gmail.com',
+    'host'       => '',
     'username'   => '',
     'password'   => '',
-    'port'       => 587,
+    'port'       => ,
     'from_email' => '',
-    'from_name'  => 'Project Smiski',
+    'from_name'  => '',
 ];

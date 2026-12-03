@@ -25,13 +25,13 @@ use Throwable;
 use TypeError;
 
 use function filter_var;
+use function get_debug_type;
 use function get_resource_type;
-use function gettype;
+use function header;
 use function is_resource;
+use function preg_match;
 use function rawurlencode;
-use function sprintf;
 use function str_replace;
-use function str_split;
 use function strcspn;
 use function strlen;
 
@@ -46,7 +46,7 @@ use const STREAM_FILTER_WRITE;
  */
 abstract class AbstractCsv implements ByteSequence, Stringable
 {
-    protected const STREAM_FILTER_MODE = STREAM_FILTER_READ;
+    protected const int STREAM_FILTER_MODE = STREAM_FILTER_READ;
 
     /** @var array<string, bool> collection of stream filters. */
     protected array $stream_filters = [];
@@ -58,7 +58,7 @@ abstract class AbstractCsv implements ByteSequence, Stringable
     protected string $enclosure = '"';
     protected string $escape = '\\';
     protected bool $is_input_bom_included = false;
-    /** @var array<Closure(array): array> collection of Closure to format the record before reading. */
+    /** @var array<Closure(array): array> collection of Closure to format the record before processing. */
     protected array $formatters = [];
 
     /**
@@ -111,7 +111,7 @@ abstract class AbstractCsv implements ByteSequence, Stringable
     public static function fromStream($stream): static
     {
         if (!$stream instanceof SplFileObject) {
-            is_resource($stream) || throw new TypeError('Argument passed must be a stream resource or an SplFileObject instance, '.gettype($stream).' given.');
+            is_resource($stream) || throw new TypeError('Argument passed must be a stream resource or an SplFileObject instance, '.get_debug_type($stream).' given.');
             'stream' === ($type = get_resource_type($stream)) || throw new TypeError('Argument passed must be a stream resource or an SplFileObject instance, '.$type.' resource given');
         }
 
@@ -256,7 +256,9 @@ abstract class AbstractCsv implements ByteSequence, Stringable
         $this->document->setFlags(0);
         $this->is_input_bom_included || -1 < $this->document->fseek($this->input_bom?->length() ?? 0) || throw new RuntimeException('Unable to seek the document.');
 
-        yield from str_split($this->output_bom?->value.$this->document->fread($length), $length);
+        if (null !== $this->output_bom) {
+            yield $this->output_bom->value;
+        }
 
         while (!$this->document->eof()) {
             $chunk = $this->document->fread($length);
@@ -282,37 +284,31 @@ abstract class AbstractCsv implements ByteSequence, Stringable
     }
 
     /**
-     * Outputs all data on the CSV file.
+     * Outputs the CSV document to the output stream.
      *
-     * Returns the number of characters read from the handle and passed through to the output.
+     * The document is read and written incrementally using the specified chunk size.
      *
      * @throws InvalidArgumentException|Exception
+     *
+     * @return int The number of bytes written to the output stream.
      */
-    public function download(?string $filename = null): int
+    public function download(?string $filename = null, int $chunk_size = 8192): int
     {
         if (null !== $filename) {
             HttpHeaders::forFileDownload($filename, 'text/csv');
         }
 
-        $bytes = 0;
         $output = new SplFileObject('php://output', 'wb');
-        if (null !== $this->output_bom) {
-            $newBytes = $output->fwrite($this->output_bom->value);
-            false !== $newBytes || throw new RuntimeException('Unable to read the document.');
-            $bytes += $newBytes;
-        }
-
-        $this->getInputBOM();
-        $this->document->rewind();
-        $this->document->setFlags(0);
-        $this->is_input_bom_included || -1 < $this->document->fseek($this->input_bom?->length() ?? 0) || throw new RuntimeException('Unable to seek the document.');
-
-        while (!$this->document->eof()) {
-            $chunk = $this->document->fread(8192);
-            false !== $chunk || throw new RuntimeException('Unable to read the document.');
-            $newBytes = $output->fwrite($chunk);
-            false !== $newBytes || throw new RuntimeException('Unable to read the document.');
-            $bytes += $newBytes;
+        $bytes = 0;
+        foreach ($this->chunk($chunk_size) as $chunk) {
+            $offset = 0;
+            $length = strlen($chunk);
+            while ($offset < $length) {
+                $newBytes = $output->fwrite($chunk, $length - $offset);
+                (false !== $newBytes && 0 < $newBytes) || throw new RuntimeException('Unable to write to the output.');
+                $offset += $newBytes;
+                $bytes += $newBytes;
+            }
 
             $output->fflush();
         }
@@ -369,9 +365,7 @@ abstract class AbstractCsv implements ByteSequence, Stringable
             return $this;
         }
 
-        if ('' !== $escape && 1 !== strlen($escape)) {
-            throw InvalidArgument::dueToInvalidEscapeCharacter($escape, __METHOD__);
-        }
+        '' === $escape || 1 === strlen($escape) || throw InvalidArgument::dueToInvalidEscapeCharacter($escape, __METHOD__);
 
         $this->escape = $escape;
         $this->resetProperties();
@@ -596,10 +590,9 @@ abstract class AbstractCsv implements ByteSequence, Stringable
         /** @var string $filtered_name */
         $filtered_name = filter_var($filename, FILTER_UNSAFE_RAW, $flag);
         $filename_fallback = str_replace('%', '', $filtered_name);
-
-        $disposition = sprintf('attachment; filename="%s"', str_replace('"', '\\"', $filename_fallback));
+        $disposition = 'attachment; filename="'.str_replace('"', '\\"', $filename_fallback).'"';
         if ($filename !== $filename_fallback) {
-            $disposition .= sprintf("; filename*=utf-8''%s", rawurlencode($filename));
+            $disposition .= "; filename*=utf-8''".rawurlencode($filename);
         }
 
         header('Content-Type: text/csv');
@@ -678,7 +671,7 @@ abstract class AbstractCsv implements ByteSequence, Stringable
     #[Deprecated(message:'use League\Csv\AbstractCsv::from() or League\Csv\AbstractCsv::fromStream() instead', since:'league/csv:9.27.0')]
     public static function createFromStream($stream): static
     {
-        is_resource($stream) || throw new TypeError('Argument passed must be a stream resource or a string, '.gettype($stream).' given.');
+        is_resource($stream) || throw new TypeError('Argument passed must be a stream resource or a string, '.get_debug_type($stream).' given.');
 
         return new static(Stream::from($stream));
     }

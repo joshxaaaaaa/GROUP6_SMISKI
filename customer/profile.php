@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../config/ph_address.php';
 
 if (isAdminLoggedIn()) {
     setFlash('error', MSG_UNAUTHORIZED . ' Admin accounts are managed from the admin panel.');
@@ -17,7 +18,7 @@ $db = getDB();
 $customerId = (int)$_SESSION['user_id'];
 
 function loadCustomerAccount(PDO $db, $customerId) {
-    $stmt = $db->prepare("SELECT id, full_name, email, phone, address, status, created_at, updated_at FROM users WHERE id = ? AND role = 'customer'");
+    $stmt = $db->prepare("SELECT id, full_name, email, phone, address, street_address, region_code, region_name, province_code, province_name, city_code, city_name, barangay_code, barangay_name, status, created_at, updated_at FROM users WHERE id = ? AND role = 'customer'");
     $stmt->execute([$customerId]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     return $row ?: null;
@@ -42,9 +43,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $name = $v->personName('full_name');
     $email = $v->email('email');
     $phone = $v->phone('phone');
-    $address = $v->text('address', ['required' => true, 'min' => 5, 'max' => 500, 'multiline' => true,
-        'minMessage' => 'Please enter your complete delivery address (at least 5 characters).']);
-    $old = ['full_name' => $name, 'email' => $email, 'phone' => $phone, 'address' => $address];
+    $phAddress = validatePhAddress($v, $_POST);
+    $address = $phAddress['full'];
+    $old = ['full_name' => $name, 'email' => $email, 'phone' => $phone] + array_intersect_key($phAddress, phAddressBlank());
 
     $emailChanged = !$v->hasError('email') && $email !== strtolower($account['email']);
     if ($emailChanged) {
@@ -67,15 +68,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($errors) {
         $formError = 'Your profile was not updated. ' . MSG_FORM_ERRORS;
         http_response_code(422);
-    } elseif ($name === $account['full_name'] && !$emailChanged && $phone === (string)$account['phone'] && $address === (string)$account['address']) {
+    } elseif ($name === $account['full_name'] && !$emailChanged && $phone === (string)$account['phone'] && $address === (string)$account['address']
+        && phAddressColumns($phAddress) === phAddressColumns(phAddressFromRow($account))) {
         setFlash('success', 'No changes were made to your profile.');
         header("Location: profile.php", true, 303);
         exit;
     } else {
         try {
             $db->beginTransaction();
-            $update = $db->prepare("UPDATE users SET full_name = ?, email = ?, phone = ?, address = ? WHERE id = ? AND role = 'customer'");
-            $update->execute([$name, $email, $phone, $address, $customerId]);
+            $addressColumns = phAddressColumns($phAddress);
+            $addressSet = implode(', ', array_map(function ($column) { return $column . ' = ?'; }, array_keys($addressColumns)));
+            $update = $db->prepare("UPDATE users SET full_name = ?, email = ?, phone = ?, address = ?, $addressSet WHERE id = ? AND role = 'customer'");
+            $update->execute(array_merge([$name, $email, $phone, $address], array_values($addressColumns), [$customerId]));
             if ($emailChanged) {
                 $db->prepare("UPDATE contact_messages SET email = ? WHERE email = ?")->execute([$email, $account['email']]);
             }
@@ -119,7 +123,7 @@ try {
     logAppError('Loading review count failed', $e);
 }
 
-$form = $old ?: ['full_name' => $account['full_name'], 'email' => $account['email'], 'phone' => $account['phone'], 'address' => $account['address']];
+$form = $old ?: ['full_name' => $account['full_name'], 'email' => $account['email'], 'phone' => $account['phone']] + phAddressFromRow($account);
 $memberSince = date('F j, Y', strtotime($account['created_at']));
 $lastUpdated = !empty($account['updated_at']) ? date('M j, Y g:i A', strtotime($account['updated_at'])) : null;
 
@@ -193,11 +197,8 @@ require_once __DIR__ . '/includes/header.php';
                     <?= fieldError($errors, 'phone') ?>
                 </div>
 
-                <div class="field">
-                    <label for="address">Delivery address</label>
-                    <textarea id="address" name="address" rows="3" required minlength="5" maxlength="500" data-counter class="textarea<?= invalidClass($errors, 'address') ?>"<?= invalidAttr($errors, 'address') ?>><?= oldValue($form, 'address') ?></textarea>
-                    <?= fieldError($errors, 'address') ?>
-                </div>
+                <span class="label">Delivery address</span>
+                <?= renderPhAddressFields(array_intersect_key($form, phAddressBlank()), $errors, ['idPrefix' => 'addr_', 'legacy' => $account['address'] ?? '']) ?>
 
                 <div class="field" id="currentPasswordGroup" style="<?= isset($errors['current_password']) || (($old['email'] ?? strtolower($account['email'])) !== strtolower($account['email'])) ? '' : 'display: none;' ?>">
                     <label for="current_password">Current password</label>
@@ -225,6 +226,7 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
+<script src="../assets/js/ph-address.js"></script>
 <script>
 function togglePassword(inputId, iconId) {
     const input = document.getElementById(inputId);

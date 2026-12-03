@@ -8,5 +8,4 @@ $baseDir = dirname($vendorDir);
 return array(
     'Composer\\InstalledVersions' => $vendorDir . '/composer/InstalledVersions.php',
     'Dompdf\\Cpdf' => $vendorDir . '/dompdf/dompdf/lib/Cpdf.php',
-    'SortDirection' => $vendorDir . '/league/csv/polyfill/SortDirection.php',
 );

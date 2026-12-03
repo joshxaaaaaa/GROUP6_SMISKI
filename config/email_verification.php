@@ -98,6 +98,7 @@ function sendVerificationOTP(
 
         if (!$stmt->fetch()) {
             $db->rollBack();
+            error_log("Email verification skipped: user {$userId} is not a pending (inactive, unverified) customer.");
             return ['status' => 'failed'];
         }
 

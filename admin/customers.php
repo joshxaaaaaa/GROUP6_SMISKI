@@ -3,6 +3,7 @@ error_reporting(E_ALL);
 ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../config/ph_address.php';
 
 if (!isAdminLoggedIn()) {
     header("Location: login.php");
@@ -34,8 +35,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = $v->personName('full_name');
         $email = $v->email('email');
         $phone = $v->phone('phone');
-        $address = $v->text('address', ['required' => true, 'min' => 5, 'max' => 500, 'multiline' => true,
-            'minMessage' => 'Please enter a complete address (at least 5 characters).']);
+        $phAddress = validatePhAddress($v, $_POST);
+        $address = $phAddress['full'];
+        $addressOld = array_intersect_key($phAddress, phAddressBlank());
         $status = $v->choice('status', ['active', 'inactive']);
 
         if (!$v->hasError('email')) {
@@ -48,20 +50,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $editErrors = $v->errors();
         if ($editErrors) {
-            $editOld = ['id' => $id, 'full_name' => $name, 'email' => $email, 'phone' => $phone, 'address' => $address, 'status' => $status ?? 'active'];
+            $editOld = ['id' => $id, 'full_name' => $name, 'email' => $email, 'phone' => $phone, 'address' => $address, 'status' => $status ?? 'active'] + $addressOld;
             $error = 'Customer not updated. ' . MSG_FORM_ERRORS;
             http_response_code(422);
         } else {
             try {
-                $stmt = $db->prepare("UPDATE users SET full_name = ?, email = ?, phone = ?, address = ?, status = ? WHERE id = ? AND role = 'customer'");
-                $stmt->execute([$name, $email, $phone, $address, $status, $id]);
+                // An unverified customer must stay inactive until they confirm their email via OTP;
+                // activating them here would lock them out of both verification and password-reset emails.
+                $addressColumns = phAddressColumns($phAddress);
+                $addressSet = implode(', ', array_map(function ($column) { return $column . ' = ?'; }, array_keys($addressColumns)));
+                $stmt = $db->prepare("UPDATE users SET full_name = ?, email = ?, phone = ?, address = ?, $addressSet, status = IF(email_verified_at IS NULL, 'inactive', ?) WHERE id = ? AND role = 'customer'");
+                $stmt->execute(array_merge([$name, $email, $phone, $address], array_values($addressColumns), [$status, $id]));
                 logActivity($_SESSION['user_id'], 'CUSTOMER_UPDATED', "Updated customer record ID $id");
                 setFlash('success', 'Customer record updated successfully!');
                 redirectTo('customers.php');
             } catch (PDOException $e) {
                 if ($e->getCode() === '23000') {
                     $editErrors = ['email' => MSG_EMAIL_TAKEN];
-                    $editOld = ['id' => $id, 'full_name' => $name, 'email' => $email, 'phone' => $phone, 'address' => $address, 'status' => $status];
+                    $editOld = ['id' => $id, 'full_name' => $name, 'email' => $email, 'phone' => $phone, 'address' => $address, 'status' => $status] + $addressOld;
                     $error = 'Customer not updated. ' . MSG_EMAIL_TAKEN;
                     http_response_code(409);
                 } else {
@@ -221,16 +227,16 @@ require_once __DIR__ . '/includes/header.php';
                 </select>
                 </div>
             </div>
-            <div class="field">
-                <label for="edit_address">Address</label>
-                <textarea name="address" id="edit_address" rows="3" required minlength="5" maxlength="500" data-counter class="textarea<?= invalidClass($editErrors, 'address') ?>"<?= invalidAttr($editErrors, 'address') ?>></textarea>
-                <?= fieldError($editErrors, 'address') ?>
+            <span class="label">Address</span>
+            <div id="edit_address">
+                <?= renderPhAddressFields($editOld !== null ? array_intersect_key($editOld, phAddressBlank()) : [], $editErrors, ['idPrefix' => 'edit_addr_']) ?>
             </div>
             <button type="submit" class="btn btn-primary btn-block btn-lg">Save customer changes</button>
         </form>
     </div>
 </div>
 
+<script src="../assets/js/ph-address.js"></script>
 <script>
 function openViewModal(c) {
     document.getElementById('view_id').innerText = c.id;
@@ -252,7 +258,18 @@ function openEditModal(c, keepErrors) {
     document.getElementById('edit_phone').value = c.phone || '';
     if (window.clearPhoneError) clearPhoneError(document.getElementById('edit_phone'));
     document.getElementById('edit_status').value = c.status;
-    document.getElementById('edit_address').value = c.address || '';
+    if (window.PhAddress) {
+        var hasLocation = !!(c.region_code && c.city_code && c.barangay_code);
+        PhAddress.setValue(document.querySelector('#edit_address [data-ph-address]'), {
+            region_code: c.region_code || '',
+            province_code: c.province_code || '',
+            city_code: c.city_code || '',
+            barangay_code: c.barangay_code || '',
+            street_address: c.street_address || '',
+            legacy: hasLocation ? '' : (c.address || ''),
+            keepErrors: !!keepErrors
+        });
+    }
     document.getElementById('editModal').style.display = 'flex';
 }
 function closeEditModal() { document.getElementById('editModal').style.display = 'none'; }

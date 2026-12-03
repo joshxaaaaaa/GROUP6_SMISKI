@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../config/ph_address.php';
 
 if (function_exists('isAdminLoggedIn') && isAdminLoggedIn()) {
     header("Location: index.php");
@@ -82,7 +83,7 @@ if ($cartProblems) {
     exit;
 }
 
-$accountStmt = $db->prepare("SELECT id, status FROM users WHERE id = ? AND role = 'customer'");
+$accountStmt = $db->prepare("SELECT id, status, address, street_address, region_code, region_name, province_code, province_name, city_code, city_name, barangay_code, barangay_name FROM users WHERE id = ? AND role = 'customer'");
 $accountStmt->execute([(int)$_SESSION['user_id']]);
 $account = $accountStmt->fetch();
 if (!$account || $account['status'] !== 'active') {
@@ -123,8 +124,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $v = new Validator($_POST);
     $customerName = $v->personName('customer_name');
     $phone = $v->phone('phone');
-    $address = $v->text('delivery_address', ['required' => true, 'min' => 5, 'max' => 500, 'multiline' => true,
-        'minMessage' => 'Please enter your complete delivery address (at least 5 characters).']);
+    $phAddress = validatePhAddress($v, $_POST);
+    $address = $phAddress['full'];
     $paymentChoice = $v->choice('payment_method', $allowedPaymentMethods, ['requiredMessage' => 'Please choose a payment method.']);
     $rawDiscount = $_POST['discount_id'] ?? null;
     $discountChoice = null;
@@ -135,7 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $discountChoice = $rawDiscount === 'none' ? 'none' : (int)$rawDiscount;
         }
     }
-    $old = ['customer_name' => $customerName, 'phone' => $phone, 'delivery_address' => $address, 'payment_method' => $paymentChoice, 'discount_id' => is_string($rawDiscount) ? $rawDiscount : null];
+    $old = ['customer_name' => $customerName, 'phone' => $phone, 'payment_method' => $paymentChoice, 'discount_id' => is_string($rawDiscount) ? $rawDiscount : null] + array_intersect_key($phAddress, phAddressBlank());
 
     $selectedDiscount = null;
     if ($discountChoice === null && !$v->hasError('discount_id')) {
@@ -235,12 +236,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $taxAmount = round($discountedSubtotal * ($taxRate / 100), 2);
             $totalAmount = round($discountedSubtotal + $taxAmount + $shippingCost, 2);
 
-            $orderColumns = "customer_id, customer_name, phone, delivery_address, payment_method, payment_receipt, payment_status, subtotal, discount_type, discount_amount, shipping_cost, tax_amount, total_amount, status";
+            $deliveryColumns = phAddressColumns($phAddress, 'delivery_');
+            $orderColumns = "customer_id, customer_name, phone, delivery_address, " . implode(', ', array_keys($deliveryColumns)) . ", payment_method, payment_receipt, payment_status, subtotal, discount_type, discount_amount, shipping_cost, tax_amount, total_amount, status";
             $orderValues = [
                 $customerId,
                 $customerName,
                 $phone,
                 $address,
+                ...array_values($deliveryColumns),
                 $paymentMethod,
                 $paymentReceipt,
                 $paymentStatus,
@@ -415,11 +418,8 @@ if (file_exists('includes/header.php')) {
                         </div>
                     </div>
 
-                    <div class="field" style="margin-bottom:0;">
-                        <label for="co_address">Delivery address</label>
-                        <textarea id="co_address" name="delivery_address" rows="3" required minlength="5" maxlength="500" data-counter class="textarea<?= invalidClass($errors, 'delivery_address') ?>"<?= invalidAttr($errors, 'delivery_address') ?>><?= oldValue($old, 'delivery_address', $_SESSION['user_address'] ?? '') ?></textarea>
-                        <?= fieldError($errors, 'delivery_address') ?>
-                    </div>
+                    <span class="label">Delivery address</span>
+                    <?= renderPhAddressFields($old ? array_intersect_key($old, phAddressBlank()) : phAddressFromRow($account), $errors, ['idPrefix' => 'co_addr_', 'legacy' => $old ? '' : ($account['address'] ?? '')]) ?>
                 </section>
 
                 <section class="card">
@@ -783,6 +783,7 @@ document.addEventListener('DOMContentLoaded', () => {
 })();
 </script>
 
+<script src="../assets/js/ph-address.js"></script>
 <?php 
 if (file_exists('includes/footer.php')) {
     include 'includes/footer.php';
