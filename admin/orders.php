@@ -86,6 +86,9 @@ if (isset($_GET['ajax_details'])) {
         echo "<div><strong style='color:#064e3b;'>Phone:</strong> " . htmlspecialchars($order['phone']) . "</div>";
         echo "<div><strong style='color:#064e3b;'>Delivery Address:</strong> " . htmlspecialchars($order['delivery_address']) . "</div>";
         echo "<div><strong style='color:#064e3b;'>Payment Method:</strong> " . htmlspecialchars($order['payment_method']) . " (" . ucfirst($order['payment_status'] ?? 'unpaid') . ")</div>";
+        if (!empty($order['payment_reference'])) {
+            echo "<div><strong style='color:#064e3b;'>PayMongo reference:</strong> " . htmlspecialchars($order['payment_reference']) . "</div>";
+        }
         if (!empty($order['payment_receipt'])) {
             echo "<div><strong style='color:#064e3b;'>GCash Receipt:</strong> <a href='../" . htmlspecialchars($order['payment_receipt']) . "' target='_blank' style='color:#15803d; font-weight:600;'>View Full Image</a></div>";
         }
@@ -123,11 +126,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($id > 0) {
             try {
                 $db->beginTransaction();
-                $cur = $db->prepare("SELECT status, payment_method, payment_status FROM orders WHERE id = ? FOR UPDATE");
+                $cur = $db->prepare("SELECT status, payment_method, payment_status, payment_provider FROM orders WHERE id = ? FOR UPDATE");
                 $cur->execute([$id]);
                 $orderRow = $cur->fetch();
                 $prevStatus = $orderRow ? $orderRow['status'] : false;
-                $isWalletPayment = $orderRow && preg_match('/gcash|wallet/i', (string)$orderRow['payment_method']);
+                $isWalletPayment = $orderRow && ($orderRow['payment_provider'] ?? '') !== 'paymongo' && preg_match('/gcash|wallet/i', (string)$orderRow['payment_method']);
 
                 if ($prevStatus === false) {
                     $db->rollBack();
@@ -321,7 +324,8 @@ require_once __DIR__ . '/includes/header.php';
                 <?php else: ?>
                     <?php foreach ($orders as $index => $o): ?>
                         <?php
-                        $isGcash = strpos(strtolower($o['payment_method']), 'gcash') !== false || strpos(strtolower($o['payment_method']), 'wallet') !== false;
+                        $isOnlinePaid = ($o['payment_provider'] ?? '') === 'paymongo';
+                        $isGcash = !$isOnlinePaid && (strpos(strtolower($o['payment_method']), 'gcash') !== false || strpos(strtolower($o['payment_method']), 'wallet') !== false);
                         ?>
                         <tr>
                             <td class="mono"><?= htmlspecialchars($o['order_number']) ?></td>
@@ -354,6 +358,8 @@ require_once __DIR__ . '/includes/header.php';
                                     </button>
                                 <?php elseif ($isGcash): ?>
                                     <span class="status-pill pill-ok"><i class="fa-solid fa-circle-check"></i> Approved</span>
+                                <?php elseif ($isOnlinePaid): ?>
+                                    <span class="status-pill pill-info" title="<?= htmlspecialchars($o['payment_reference'] ?? '') ?>"><i class="fa-solid fa-shield-halved"></i> PayMongo verified</span>
                                 <?php elseif (strpos(strtolower($o['payment_method']), 'card') !== false): ?>
                                     <span class="status-pill pill-info"><i class="fa-solid fa-shield-halved"></i> Auto-approved</span>
                                 <?php else: ?>
@@ -578,6 +584,9 @@ if (isset($_GET['ajax_details'])) {
         echo "<div><strong style='color:#064e3b;'>Phone:</strong> " . htmlspecialchars($order['phone']) . "</div>";
         echo "<div><strong style='color:#064e3b;'>Delivery Address:</strong> " . htmlspecialchars($order['delivery_address']) . "</div>";
         echo "<div><strong style='color:#064e3b;'>Payment Method:</strong> " . htmlspecialchars($order['payment_method']) . " (" . ucfirst($order['payment_status'] ?? 'unpaid') . ")</div>";
+        if (!empty($order['payment_reference'])) {
+            echo "<div><strong style='color:#064e3b;'>PayMongo reference:</strong> " . htmlspecialchars($order['payment_reference']) . "</div>";
+        }
         if (!empty($order['payment_receipt'])) {
             echo "<div><strong style='color:#064e3b;'>GCash Receipt:</strong> <a href='../" . htmlspecialchars($order['payment_receipt']) . "' target='_blank' style='color:#15803d; font-weight:600;'>View Full Image</a></div>";
         }

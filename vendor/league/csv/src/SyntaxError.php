@@ -15,21 +15,22 @@ namespace League\Csv;
 
 use Throwable;
 
-use function array_count_values;
-use function array_filter;
-use function array_keys;
-
 /**
  * SyntaxError Exception.
  */
 class SyntaxError extends Exception
 {
     /**
-     * @var list<int|string>
+     * @var array<string>
      */
     protected array $duplicateColumnNames = [];
 
-    public function __construct(string $message = '', int $code = 0, ?Throwable $previous = null)
+    /**
+     * DEPRECATION WARNING! This class will be removed in the next major point release.
+     *
+     * @deprecated since version 9.7.0
+     */
+    public function __construct(string $message = '', int $code = 0, Throwable $previous = null)
     {
         parent::__construct($message, $code, $previous);
     }
@@ -41,7 +42,7 @@ class SyntaxError extends Exception
 
     public static function dueToInvalidHeaderColumnNames(): self
     {
-        return new self('The header record contains non string column names.');
+        return new self('The header record contains non string colum names.');
     }
 
     public static function dueToDuplicateHeaderColumnNames(array $header): self

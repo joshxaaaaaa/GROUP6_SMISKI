@@ -20,7 +20,12 @@ use Throwable;
  */
 class UnavailableFeature extends Exception
 {
-    public function __construct(string $message = '', int $code = 0, ?Throwable $previous = null)
+    /**
+     * DEPRECATION WARNING! This class will be removed in the next major point release.
+     *
+     * @deprecated since version 9.7.0
+     */
+    public function __construct(string $message = '', int $code = 0, Throwable $previous = null)
     {
         parent::__construct($message, $code, $previous);
     }
@@ -32,6 +37,6 @@ class UnavailableFeature extends Exception
 
     public static function dueToMissingStreamSeekability(): self
     {
-        return new self('stream does not support seeking.');
+        return new self('stream does not support seeking');
     }
 }

@@ -237,6 +237,10 @@ function enforceCsrfOnPost() {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
         return;
     }
+    // Server-to-server webhooks (webhooks/*.php) authenticate with a signature instead of a CSRF token.
+    if (defined('SMISKI_SIGNED_WEBHOOK') && SMISKI_SIGNED_WEBHOOK === true) {
+        return;
+    }
     $backTo = strtok($_SERVER['REQUEST_URI'] ?? '/', '#');
 
     $contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);

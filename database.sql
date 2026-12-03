@@ -144,6 +144,9 @@ CREATE TABLE orders (
     payment_method VARCHAR(50) DEFAULT 'cod',
     payment_receipt VARCHAR(255) NULL,
     payment_status VARCHAR(50) DEFAULT 'unpaid',
+    payment_provider VARCHAR(20) NULL,
+    payment_reference VARCHAR(100) NULL,
+    checkout_session_id VARCHAR(100) NULL,
     subtotal DECIMAL(10,2) NOT NULL DEFAULT 0,
     discount_type VARCHAR(100) DEFAULT NULL,
     discount_id INT NULL,
@@ -158,7 +161,40 @@ CREATE TABLE orders (
     CONSTRAINT fk_orders_discount FOREIGN KEY (discount_id) REFERENCES discounts(id) ON DELETE SET NULL,
     INDEX idx_status (status),
     INDEX idx_customer (customer_id),
-    INDEX idx_order_number (order_number)
+    INDEX idx_order_number (order_number),
+    UNIQUE KEY uq_orders_checkout_session (checkout_session_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- PayMongo checkout attempts. An order row is created only after the payment is confirmed paid.
+CREATE TABLE payment_checkouts (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    reference CHAR(32) NOT NULL,
+    customer_id INT NOT NULL,
+    provider VARCHAR(20) NOT NULL DEFAULT 'paymongo',
+    checkout_session_id VARCHAR(100) NULL,
+    amount_centavos INT UNSIGNED NOT NULL,
+    status ENUM('pending', 'paid', 'cancelled', 'failed', 'expired', 'needs_review') NOT NULL DEFAULT 'pending',
+    snapshot MEDIUMTEXT NOT NULL,
+    order_id INT NULL,
+    payment_id VARCHAR(100) NULL,
+    payment_method_label VARCHAR(100) NULL,
+    failure_reason VARCHAR(255) NULL,
+    livemode TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    completed_at DATETIME NULL,
+    UNIQUE KEY uq_payment_checkout_reference (reference),
+    UNIQUE KEY uq_payment_checkout_session (checkout_session_id),
+    INDEX idx_payment_checkout_customer (customer_id, status),
+    CONSTRAINT fk_payment_checkout_customer FOREIGN KEY (customer_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_payment_checkout_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE payment_webhook_events (
+    event_id VARCHAR(100) PRIMARY KEY,
+    event_type VARCHAR(100) NOT NULL,
+    checkout_session_id VARCHAR(100) NULL,
+    received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE order_items (

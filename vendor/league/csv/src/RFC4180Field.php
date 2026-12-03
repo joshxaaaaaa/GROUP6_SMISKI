@@ -13,12 +13,8 @@ declare(strict_types=1);
 
 namespace League\Csv;
 
-use Deprecated;
 use InvalidArgumentException;
 use php_user_filter;
-use Throwable;
-use TypeError;
-
 use function array_map;
 use function in_array;
 use function is_string;
@@ -26,15 +22,9 @@ use function str_replace;
 use function strcspn;
 use function stream_bucket_append;
 use function stream_bucket_make_writeable;
-use function stream_bucket_new;
 use function stream_filter_register;
 use function stream_get_filters;
 use function strlen;
-use function trigger_error;
-
-use const E_USER_WARNING;
-use const PSFS_ERR_FATAL;
-use const PSFS_PASS_ON;
 use const STREAM_FILTER_READ;
 use const STREAM_FILTER_WRITE;
 
@@ -50,25 +40,25 @@ use const STREAM_FILTER_WRITE;
  */
 class RFC4180Field extends php_user_filter
 {
-    #[Deprecated(message: 'use League\Csv\Reader::setEscape or League\Csv\Writer::setEscape instead', since: 'league/csv:9.2.0')]
     public const FILTERNAME = 'convert.league.csv.rfc4180';
 
     /**
      * The value being search for.
      *
-     * @var array<string>
+     * @var string[]
      */
-    protected array $search = [];
+    protected array $search;
 
     /**
      * The replacement value that replace found $search values.
      *
-     * @var array<string>
+     * @var string[]
      */
-    protected array $replace = [];
+    protected array $replace;
 
     /**
      * Characters that triggers enclosure with PHP fputcsv.
+     *
      */
     protected static string $force_enclosure = "\n\r\t ";
 
@@ -82,10 +72,10 @@ class RFC4180Field extends php_user_filter
         $params = [
             'enclosure' => $csv->getEnclosure(),
             'escape' => $csv->getEscape(),
-            'mode' => $csv instanceof Writer ? STREAM_FILTER_WRITE : STREAM_FILTER_READ,
+            'mode' => $csv->getStreamFilterMode(),
         ];
 
-        if ($csv instanceof Writer && '' !== $whitespace_replace) {
+        if ($csv instanceof Writer && '' != $whitespace_replace) {
             self::addFormatterTo($csv, $whitespace_replace);
             $params['whitespace_replace'] = $whitespace_replace;
         }
@@ -97,11 +87,10 @@ class RFC4180Field extends php_user_filter
      * Add a formatter to the {@link Writer} object to format the record
      * field to avoid enclosure around a field with an empty space.
      */
-    #[Deprecated(message: 'use League\Csv\Reader::setEscape or League\Csv\Writer::setEscape instead', since: 'league/csv:9.2.0')]
     public static function addFormatterTo(Writer $csv, string $whitespace_replace): Writer
     {
-        if ('' === $whitespace_replace || strlen($whitespace_replace) !== strcspn($whitespace_replace, self::$force_enclosure)) {
-            throw new InvalidArgumentException('The sequence contains a character that enforces enclosure or is a CSV control character or is an empty string.');
+        if ('' == $whitespace_replace || strlen($whitespace_replace) != strcspn($whitespace_replace, self::$force_enclosure)) {
+            throw new InvalidArgumentException('The sequence contains a character that enforces enclosure or is a CSV control character or is the empty string.');
         }
 
         $mapper = fn ($value) => is_string($value)
@@ -132,51 +121,29 @@ class RFC4180Field extends php_user_filter
     /**
      * @param resource $in
      * @param resource $out
-     * @param int $consumed
+     * @param int      $consumed
+     * @param bool     $closing
      */
-    public function filter($in, $out, &$consumed, bool $closing): int
+    public function filter($in, $out, &$consumed, $closing): int
     {
-        $data = '';
         while (null !== ($bucket = stream_bucket_make_writeable($in))) {
-            $data .= $bucket->data;
+            $bucket->data = str_replace($this->search, $this->replace, $bucket->data);
             $consumed += $bucket->datalen;
+            stream_bucket_append($out, $bucket);
         }
-
-        try {
-            $data = str_replace($this->search, $this->replace, $data);
-        } catch (Throwable $exception) {
-            trigger_error('An error occurred while executing the stream filter `'.$this->filtername.'`: '.$exception->getMessage(), E_USER_WARNING);
-
-            return PSFS_ERR_FATAL;
-        }
-
-        Warning::cloak(function () use ($data, $out) {
-            stream_bucket_append($out, stream_bucket_new($this->stream, $data));
-        });
 
         return PSFS_PASS_ON;
     }
 
-    #[Deprecated(message: 'use League\Csv\Reader::setEscape or League\Csv\Writer::setEscape instead', since: 'league/csv:9.2.0')]
     public function onCreate(): bool
     {
-        if (!is_array($this->params)) {
-            throw new TypeError('The filter parameters must be an array.');
-        }
-
-        static $mode_list = [STREAM_FILTER_READ => 1, STREAM_FILTER_WRITE => 1];
-
-        $state = isset($this->params['enclosure'], $this->params['escape'], $this->params['mode'], $mode_list[$this->params['mode']])
-            && 1 === strlen((string) $this->params['enclosure'])
-            && 1 === strlen((string) $this->params['escape']);
-
-        if (false === $state) {
+        if (!$this->isValidParams($this->params)) {
             return false;
         }
 
         $this->search = [$this->params['escape'].$this->params['enclosure']];
         $this->replace = [$this->params['enclosure'].$this->params['enclosure']];
-        if (STREAM_FILTER_WRITE !== $this->params['mode']) {
+        if (STREAM_FILTER_WRITE != $this->params['mode']) {
             return true;
         }
 
@@ -191,7 +158,6 @@ class RFC4180Field extends php_user_filter
     }
 
     /**
-     * @codeCoverageIgnore
      * Validate params property.
      */
     protected function isValidParams(array $params): bool
@@ -199,16 +165,18 @@ class RFC4180Field extends php_user_filter
         static $mode_list = [STREAM_FILTER_READ => 1, STREAM_FILTER_WRITE => 1];
 
         return isset($params['enclosure'], $params['escape'], $params['mode'], $mode_list[$params['mode']])
-            && 1 === strlen((string) $params['enclosure'])
-            && 1 === strlen((string) $params['escape']);
+            && 1 == strlen($params['enclosure'])
+            && 1 == strlen($params['escape']);
     }
 
     /**
      * Is Valid White space replaced sequence.
+     *
+     * @return bool
      */
-    protected function isValidSequence(array $params): bool
+    protected function isValidSequence(array $params)
     {
         return isset($params['whitespace_replace'])
-            && strlen((string) $params['whitespace_replace']) === strcspn((string) $params['whitespace_replace'], self::$force_enclosure);
+            && strlen($params['whitespace_replace']) == strcspn($params['whitespace_replace'], self::$force_enclosure);
     }
 }

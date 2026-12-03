@@ -13,15 +13,15 @@ declare(strict_types=1);
 
 namespace League\Csv;
 
-use Deprecated;
 use InvalidArgumentException;
-use Stringable;
-
 use function array_fill_keys;
 use function array_keys;
 use function array_map;
+use function array_merge;
+use function array_unique;
+use function is_object;
 use function is_string;
-use function str_starts_with;
+use function method_exists;
 
 /**
  * A Formatter to tackle CSV Formula Injection.
@@ -31,27 +31,32 @@ use function str_starts_with;
 class EscapeFormula
 {
     /** Spreadsheet formula starting character. */
-    public const array FORMULA_STARTING_CHARS = ['=', '-', '+', '@', "\t", "\r"];
+    const FORMULA_STARTING_CHARS = ['=', '-', '+', '@', "\t", "\r"];
 
     /** Effective Spreadsheet formula starting characters. */
     protected array $special_chars = [];
+    /** Escape character to escape each CSV formula field. */
+    protected string $escape;
 
     /**
-     * @param string $escape escape character to escape each CSV formula field
-     * @param array<string> $special_chars additional spreadsheet formula starting characters
+     * @param string   $escape        escape character to escape each CSV formula field
+     * @param string[] $special_chars additional spreadsheet formula starting characters
      */
-    public function __construct(
-        protected string $escape = "'",
-        array $special_chars = []
-    ) {
-        $this->special_chars = array_fill_keys([
-            ...self::FORMULA_STARTING_CHARS,
-            ...$this->filterSpecialCharacters(...$special_chars),
-        ], 1);
+    public function __construct(string $escape = "'", array $special_chars = [])
+    {
+        $this->escape = $escape;
+        if ([] !== $special_chars) {
+            $special_chars = $this->filterSpecialCharacters(...$special_chars);
+        }
+
+        $chars = array_unique(array_merge(self::FORMULA_STARTING_CHARS, $special_chars));
+        $this->special_chars = array_fill_keys($chars, 1);
     }
 
     /**
      * Filter submitted special characters.
+     *
+     * @param string ...$characters
      *
      * @throws InvalidArgumentException if the string is not a single character
      *
@@ -60,7 +65,9 @@ class EscapeFormula
     protected function filterSpecialCharacters(string ...$characters): array
     {
         foreach ($characters as $str) {
-            1 === strlen($str) || throw new InvalidArgumentException('The submitted string '.$str.' must be a single character');
+            if (1 != strlen($str)) {
+                throw new InvalidArgumentException('The submitted string '.$str.' must be a single character');
+            }
         }
 
         return $characters;
@@ -85,79 +92,55 @@ class EscapeFormula
     }
 
     /**
-     * Escapes a CSV record.
+     * League CSV formatter hook.
+     *
+     * @see escapeRecord
+     */
+    public function __invoke(array $record): array
+    {
+        return $this->escapeRecord($record);
+    }
+
+    /**
+     * Escape a CSV record.
      */
     public function escapeRecord(array $record): array
     {
-        return array_map($this->escapeField(...), $record);
-    }
-
-    public function unescapeRecord(array $record): array
-    {
-        return array_map($this->unescapeField(...), $record);
+        return array_map([$this, 'escapeField'], $record);
     }
 
     /**
-     * Escapes a CSV cell if its content is stringable.
+     * Escape a CSV cell if its content is stringable.
+     *
+     * @param int|float|string|object|resource|array $cell the content of the cell
+     *
+     * @return mixed the escaped content
      */
-    protected function escapeField(mixed $cell): mixed
+    protected function escapeField($cell)
     {
-        $strOrNull = match (true) {
-            is_string($cell) => $cell,
-            $cell instanceof Stringable => (string) $cell,
-            default => null,
-        };
+        if (!is_string($cell) && (!is_object($cell) || !method_exists($cell, '__toString'))) {
+            return $cell;
+        }
 
-        return match (true) {
-            null === $strOrNull,
-            '' === $strOrNull,
-            !isset($this->special_chars[$strOrNull[0]]) && !str_starts_with($strOrNull, $this->escape) => $cell,
-            default => $this->escape.$strOrNull,
-        };
-    }
+        $str_cell = (string) $cell;
+        if (isset($str_cell[0], $this->special_chars[$str_cell[0]])) {
+            return $this->escape.$str_cell;
+        }
 
-    protected function unescapeField(mixed $cell): mixed
-    {
-        $strOrNull = match (true) {
-            is_string($cell) => $cell,
-            $cell instanceof Stringable => (string) $cell,
-            default => null,
-        };
-
-        return match (true) {
-            null === $strOrNull,
-            !str_starts_with($strOrNull, $this->escape),
-            !isset($strOrNull[strlen($this->escape)]),
-            !isset($this->special_chars[$strOrNull[strlen($this->escape)]])
-                && !str_starts_with($strOrNull, $this->escape.$this->escape) => $cell,
-            default => substr($strOrNull, strlen($this->escape)),
-        };
+        return $cell;
     }
 
     /**
-     * @deprecated since 9.7.2, will be removed in the next major release
+     * @deprecated since 9.7.2 will be removed in the next major release
      * @codeCoverageIgnore
      *
      * Tells whether the submitted value is stringable.
      *
      * @param mixed $value value to check if it is stringable
      */
-    protected function isStringable(mixed $value): bool
+    protected function isStringable($value): bool
     {
-        return is_string($value) || $value instanceof Stringable;
-    }
-
-    /**
-     * @deprecated since 9.11.0, use League\Csv\EscapeFormula::escapeRecord() instead
-     * @codeCoverageIgnore
-     *
-     * League CSV formatter hook.
-     *
-     * @see escapeRecord
-     */
-    #[Deprecated(message:'use League\Csv\EscapeFormula::escapeRecord() instead', since:'league/csv:9.11.0')]
-    public function __invoke(array $record): array
-    {
-        return $this->escapeRecord($record);
+        return is_string($value)
+            || (is_object($value) && method_exists($value, '__toString'));
     }
 }
