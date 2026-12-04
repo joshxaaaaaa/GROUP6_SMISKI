@@ -283,6 +283,38 @@ CREATE TABLE system_settings (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- SMIS chat assistant (Gemini). Deleted after smis_retention_days.
+CREATE TABLE smis_conversations (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    user_id INT NULL,
+    guest_key CHAR(64) NULL,
+    started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_message_at DATETIME NULL,
+    message_count INT NOT NULL DEFAULT 0,
+    handed_off_message_id INT NULL,
+    INDEX idx_smis_conv_user (user_id),
+    INDEX idx_smis_conv_last (last_message_at),
+    CONSTRAINT fk_smis_conv_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_smis_conv_handoff FOREIGN KEY (handed_off_message_id) REFERENCES contact_messages(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE smis_messages (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    conversation_id INT NOT NULL,
+    role ENUM('user', 'assistant') NOT NULL,
+    content TEXT NOT NULL,
+    tools_used VARCHAR(255) NULL,
+    is_error TINYINT(1) NOT NULL DEFAULT 0,
+    prompt_tokens INT NULL,
+    output_tokens INT NULL,
+    ip_address VARCHAR(45) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_smis_msg_conv (conversation_id, id),
+    INDEX idx_smis_msg_created (created_at),
+    INDEX idx_smis_msg_ip (ip_address, created_at),
+    CONSTRAINT fk_smis_msg_conv FOREIGN KEY (conversation_id) REFERENCES smis_conversations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 DELIMITER //
 
 CREATE TRIGGER tr_orders_before_insert
@@ -465,7 +497,9 @@ INSERT INTO system_settings (setting_key, setting_value) VALUES
 ('tax_rate', '12'),
 ('loyalty_discount_rate', '5'),
 ('loyalty_min_purchases', '5'),
-('store_schema_version', '1');
+('store_schema_version', '1'),
+('smis_enabled', '1'),
+('smis_retention_days', '90');
 
 INSERT INTO discounts (name, description, discount_type, discount_value, min_purchase, min_completed_orders, usage_limit, start_date, end_date, is_active) VALUES
 ('Loyal Customer Discount', 'Automatic reward for customers with at least 5 completed (delivered) orders.', 'percentage', 5.00, 0, 5, NULL, NULL, NULL, 1);

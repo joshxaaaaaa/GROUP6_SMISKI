@@ -72,5 +72,9 @@ function closeContactPane() {
 document.addEventListener('DOMContentLoaded', openContactPane);
 <?php endif; ?>
 </script>
+<?php if (!empty($smisWidgetEnabled)): ?>
+<?php require __DIR__ . '/smis_widget.php'; ?>
+<script src="../assets/js/smis-chat.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/smis-chat.js') ?>"></script>
+<?php endif; ?>
 </body>
 </html>

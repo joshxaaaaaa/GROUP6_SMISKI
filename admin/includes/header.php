@@ -69,6 +69,9 @@ if (!isAdminLoggedIn() && basename($_SERVER['PHP_SELF']) !== 'login.php') {
             <a href="messages.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'messages.php' ? 'active' : '' ?>">
                 <i class="fa-solid fa-comments"></i> <span>Messages</span>
             </a>
+            <a href="smis.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'smis.php' ? 'active' : '' ?>">
+                <i class="fa-solid fa-robot"></i> <span>SMIS Chat</span>
+            </a>
         </nav>
 
         <div class="sidebar-footer">
@@ -138,6 +141,7 @@ if (!isAdminLoggedIn() && basename($_SERVER['PHP_SELF']) !== 'login.php') {
                             case 'messages.php': echo '<i class="fa-solid fa-comments"></i> Customer Inquiries'; break;
                             case 'reviews.php': echo '<i class="fa-solid fa-star-half-stroke"></i> Product Review Management'; break;
                             case 'discounts.php': echo '<i class="fa-solid fa-tags"></i> Discount Management'; break;
+                            case 'smis.php': echo '<i class="fa-solid fa-robot"></i> SMIS Chat Assistant'; break;
                             default: echo '<i class="fa-solid fa-gauge"></i> Dashboard'; break;
                         }
                         ?>

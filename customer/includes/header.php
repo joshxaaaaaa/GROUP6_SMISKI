@@ -1,7 +1,16 @@
 <?php
 require_once __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/smis.php';
 
 syncCustomerCart();
+
+// SMIS chat bubble: shown to customers and guests when an admin has it switched on and a Gemini key is set.
+$smisWidgetEnabled = false;
+try {
+    $smisWidgetEnabled = smisAvailableHere();
+} catch (Throwable $e) {
+    logAppError('SMIS availability check failed', $e);
+}
 
 $cartCount = 0;
 if (isset($_SESSION['cart']) && is_array($_SESSION['cart'])) {
@@ -33,6 +42,9 @@ $current_page = basename($_SERVER['PHP_SELF']);
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="../assets/css/smiski.css">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
+    <?php if ($smisWidgetEnabled): ?>
+    <link rel="stylesheet" href="../assets/css/smis-chat.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/smis-chat.css') ?>">
+    <?php endif; ?>
 </head>
 <body>
 
