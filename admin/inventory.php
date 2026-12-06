@@ -53,11 +53,101 @@ function validateProductInput(PDO $db, Validator $v, $productId = null) {
     return [$values, $v->errors(), $image];
 }
 
+/**
+ * Category actions from the Categories window. Always ends with a redirect back to the inventory page,
+ * reopening the Categories window (and the form that failed, with its value) when something needs fixing.
+ */
+function handleCategoryAction(PDO $db, Validator $v, string $action) {
+    // The result is shown inside the Categories window, which reopens after the redirect.
+    $back = function (string $type, string $text, array $state = []) {
+        $_SESSION['category_form'] = $state + ['open' => true, 'type' => $type, 'message' => $text];
+        redirectTo('inventory.php');
+    };
+
+    $category = null;
+    if ($action !== 'category_add') {
+        $id = $v->id('category_id');
+        if ($id === null) {
+            abortRequest(400, MSG_INVALID_OPERATION, 'inventory.php');
+        }
+        $find = $db->prepare("SELECT c.id, c.name, c.status, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS product_count FROM categories c WHERE c.id = ?");
+        $find->execute([$id]);
+        $category = $find->fetch();
+        if (!$category) {
+            $back('error', 'This category no longer exists.');
+        }
+    }
+
+    if ($action === 'category_add' || $action === 'category_rename') {
+        $name = $v->text('category_name', ['required' => true, 'min' => 2, 'max' => 100,
+            'emptyMessage' => 'Please enter a category name.',
+            'minMessage' => 'Category name must be at least 2 characters.',
+            'maxMessage' => 'Category name must not exceed 100 characters.']);
+        if (!$v->hasError('category_name')) {
+            $dup = $db->prepare("SELECT id FROM categories WHERE LOWER(name) = LOWER(?) AND id <> ?");
+            $dup->execute([$name, $category['id'] ?? 0]);
+            if ($dup->fetch()) {
+                $v->addError('category_name', 'A category with this name already exists.');
+            }
+        }
+        if ($v->hasError('category_name')) {
+            $back('error', ($action === 'category_add' ? 'Category not added. ' : 'Category not renamed. ') . $v->errors()['category_name'],
+                ['field' => $action === 'category_add' ? 'new' : (int)$category['id'], 'value' => (string)($_POST['category_name'] ?? '')]);
+        }
+        try {
+            if ($action === 'category_add') {
+                $db->prepare("INSERT INTO categories (name, status) VALUES (?, 'active')")->execute([$name]);
+                logActivity($_SESSION['user_id'], 'CATEGORY_ADDED', 'Added category: ' . $name);
+                $back('success', 'Category "' . $name . '" added. You can now choose it for products.');
+            }
+            $db->prepare("UPDATE categories SET name = ? WHERE id = ?")->execute([$name, $category['id']]);
+            logActivity($_SESSION['user_id'], 'CATEGORY_UPDATED', 'Renamed category ID ' . $category['id'] . ' from "' . $category['name'] . '" to "' . $name . '"');
+            $back('success', 'Category renamed to "' . $name . '".');
+        } catch (Exception $e) {
+            $back('error', 'Category not saved. ' . safeErrorMessage($e, 'Category save failed'));
+        }
+    }
+
+    if ($action === 'category_status') {
+        $newStatus = $v->choice('status', ['active', 'inactive'], ['message' => MSG_INVALID_OPERATION]);
+        if ($newStatus === null) {
+            abortRequest(400, MSG_INVALID_OPERATION, 'inventory.php');
+        }
+        try {
+            $db->prepare("UPDATE categories SET status = ? WHERE id = ?")->execute([$newStatus, $category['id']]);
+            logActivity($_SESSION['user_id'], $newStatus === 'active' ? 'CATEGORY_ACTIVATED' : 'CATEGORY_DEACTIVATED',
+                ($newStatus === 'active' ? 'Activated' : 'Deactivated') . ' category ID ' . $category['id'] . ': ' . $category['name']);
+            $back('success', $newStatus === 'active'
+                ? 'Category "' . $category['name'] . '" is active and listed in the store again.'
+                : 'Category "' . $category['name'] . '" is deactivated and no longer listed in the store. Its products keep their own status.');
+        } catch (Exception $e) {
+            $back('error', 'Category status not changed. ' . safeErrorMessage($e, 'Category status change failed'));
+        }
+    }
+
+    if ($action === 'category_delete') {
+        if ((int)$category['product_count'] > 0) {
+            $back('error', 'Category "' . $category['name'] . '" still has ' . (int)$category['product_count'] . ' product(s). Move them to another category first, or deactivate the category instead.');
+        }
+        try {
+            $db->prepare("DELETE FROM categories WHERE id = ?")->execute([$category['id']]);
+            logActivity($_SESSION['user_id'], 'CATEGORY_DELETED', 'Deleted category ID ' . $category['id'] . ': ' . $category['name']);
+            $back('success', 'Category "' . $category['name'] . '" deleted.');
+        } catch (Exception $e) {
+            $back('error', 'Category not deleted. ' . safeErrorMessage($e, 'Category delete failed'));
+        }
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $v = new Validator($_POST);
-    $action = $v->choice('action', ['add', 'edit', 'delete'], ['message' => MSG_INVALID_OPERATION]);
+    $action = $v->choice('action', ['add', 'edit', 'delete', 'set_status', 'category_add', 'category_rename', 'category_status', 'category_delete'], ['message' => MSG_INVALID_OPERATION]);
     if ($action === null) {
         abortRequest(400, MSG_INVALID_OPERATION, 'inventory.php');
+    }
+
+    if (strpos($action, 'category_') === 0) {
+        handleCategoryAction($db, $v, $action);
     }
 
     if ($action === 'add') {
@@ -89,17 +179,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($action === 'edit' || $action === 'delete') {
+    if ($action === 'edit' || $action === 'delete' || $action === 'set_status') {
         $id = $v->id('id');
         if ($id === null) {
             abortRequest(400, MSG_INVALID_OPERATION, 'inventory.php');
         }
-        $find = $db->prepare("SELECT id, name, image FROM products WHERE id = ?");
+        $find = $db->prepare("SELECT id, name, image, status FROM products WHERE id = ?");
         $find->execute([$id]);
         $existing = $find->fetch();
         if (!$existing) {
             abortRequest(404, 'This product no longer exists.', 'inventory.php');
         }
+    }
+
+    if ($action === 'set_status') {
+        $newStatus = $v->choice('status', ['active', 'inactive'], ['message' => MSG_INVALID_OPERATION]);
+        if ($newStatus === null) {
+            abortRequest(400, MSG_INVALID_OPERATION, 'inventory.php');
+        }
+        if ($existing['status'] === $newStatus) {
+            setFlash('success', '"' . $existing['name'] . '" is already ' . $newStatus . '.');
+            redirectTo('inventory.php');
+        }
+        try {
+            $db->prepare("UPDATE products SET status = ? WHERE id = ?")->execute([$newStatus, $id]);
+            logActivity($_SESSION['user_id'], $newStatus === 'active' ? 'PRODUCT_ACTIVATED' : 'PRODUCT_DEACTIVATED',
+                ($newStatus === 'active' ? 'Activated' : 'Deactivated') . " product ID $id: " . $existing['name']);
+            setFlash('success', $newStatus === 'active'
+                ? '"' . $existing['name'] . '" is active and shown in the store again.'
+                : '"' . $existing['name'] . '" is deactivated and hidden from the store.');
+        } catch (Exception $e) {
+            setFlash('error', 'Status not changed. ' . safeErrorMessage($e, 'Product status change failed'));
+        }
+        redirectTo('inventory.php');
     }
 
     if ($action === 'edit') {
@@ -157,7 +269,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $productAddToken = generateFormToken('product_add');
 
-$categories = $db->query("SELECT * FROM categories ORDER BY name ASC")->fetchAll();
+$categories = $db->query("
+    SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS product_count
+    FROM categories c
+    ORDER BY c.name ASC
+")->fetchAll();
+$categoryForm = $_SESSION['category_form'] ?? null;
+unset($_SESSION['category_form']);
 
 $products = $db->query("
     SELECT p.*, c.name AS category_name
@@ -173,9 +291,14 @@ require_once __DIR__ . '/includes/header.php';
         <h1>Inventory</h1>
         <p>Manage the product catalog, prices, and stock levels.</p>
     </div>
-    <button onclick="openAddModal()" class="btn btn-primary btn-lg">
-        <i class="fa-solid fa-plus"></i> Add new product
-    </button>
+    <div class="row-actions">
+        <button type="button" onclick="openCategoriesModal()" class="btn btn-secondary btn-lg">
+            <i class="fa-solid fa-layer-group"></i> Categories
+        </button>
+        <button onclick="openAddModal()" class="btn btn-primary btn-lg">
+            <i class="fa-solid fa-plus"></i> Add new product
+        </button>
+    </div>
 </div>
 
 <?php if ($message): ?>
@@ -240,6 +363,22 @@ require_once __DIR__ . '/includes/header.php';
                                     <button onclick='openEditModal(<?= jsonAttr($p) ?>)' class="btn btn-secondary btn-sm" title="Edit product">
                                         <i class="fa-solid fa-pen-to-square"></i> Edit
                                     </button>
+                                    <form method="POST">
+                                        <?= csrfField() ?>
+                                        <input type="hidden" name="action" value="set_status">
+                                        <input type="hidden" name="id" value="<?= (int)$p['id'] ?>">
+                                        <?php if ($p['status'] === 'active'): ?>
+                                            <input type="hidden" name="status" value="inactive">
+                                            <button type="submit" class="btn btn-secondary btn-sm" title="Hide this product from the store">
+                                                <i class="fa-solid fa-eye-slash"></i> Deactivate
+                                            </button>
+                                        <?php else: ?>
+                                            <input type="hidden" name="status" value="active">
+                                            <button type="submit" class="btn btn-primary btn-sm" title="Show this product in the store">
+                                                <i class="fa-solid fa-circle-check"></i> Activate
+                                            </button>
+                                        <?php endif; ?>
+                                    </form>
                                     <form method="POST" onsubmit="return confirm('Are you sure you want to delete or deactivate this product?')">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="delete">
@@ -272,10 +411,10 @@ require_once __DIR__ . '/includes/header.php';
                 <?= fieldError($addErrors, 'name') ?>
             </div>
             <div class="field">
-                <label for="add_category">Category</label>
+                <label for="add_category" class="cat-label">Category <button type="button" class="link-btn" onclick="closeAddModal(); openCategoriesModal(); document.getElementById('new_category_name').focus();"><i class="fa-solid fa-plus"></i> New category</button></label>
                 <select id="add_category" name="category_id" required class="select<?= invalidClass($addErrors, 'category_id') ?>">
                     <?php foreach ($categories as $c): ?>
-                        <option value="<?= (int)$c['id'] ?>" <?= (int)($addOld['category_id'] ?? 0) === (int)$c['id'] ? 'selected' : '' ?>><?= htmlspecialchars($c['name']) ?></option>
+                        <option value="<?= (int)$c['id'] ?>" <?= (int)($addOld['category_id'] ?? 0) === (int)$c['id'] ? 'selected' : '' ?>><?= htmlspecialchars($c['name']) ?><?= $c['status'] === 'inactive' ? ' (inactive)' : '' ?></option>
                     <?php endforeach; ?>
                 </select>
                 <?= fieldError($addErrors, 'category_id') ?>
@@ -322,10 +461,10 @@ require_once __DIR__ . '/includes/header.php';
                 <?= fieldError($editErrors, 'name') ?>
             </div>
             <div class="field">
-                <label for="edit_category_id">Category</label>
+                <label for="edit_category_id" class="cat-label">Category <button type="button" class="link-btn" onclick="closeEditModal(); openCategoriesModal(); document.getElementById('new_category_name').focus();"><i class="fa-solid fa-plus"></i> New category</button></label>
                 <select name="category_id" id="edit_category_id" required class="select<?= invalidClass($editErrors, 'category_id') ?>">
                     <?php foreach ($categories as $c): ?>
-                        <option value="<?= $c['id'] ?>"><?= htmlspecialchars($c['name']) ?></option>
+                        <option value="<?= $c['id'] ?>"><?= htmlspecialchars($c['name']) ?><?= $c['status'] === 'inactive' ? ' (inactive)' : '' ?></option>
                     <?php endforeach; ?>
                 </select>
                 <?= fieldError($editErrors, 'category_id') ?>
@@ -365,6 +504,107 @@ require_once __DIR__ . '/includes/header.php';
         </form>
     </div>
 </div>
+
+<div id="categoriesModal" class="modal-overlay" style="display: none;" onclick="if (event.target === this) closeCategoriesModal()">
+    <div class="modal-card cat-modal">
+        <button type="button" onclick="closeCategoriesModal()" class="modal-close" aria-label="Close">&times;</button>
+        <h3>Categories</h3>
+        <p class="muted" style="margin:0 0 1rem;">Inactive categories are hidden from the store's category lists. Their products keep their own status.</p>
+        <?php if (!empty($categoryForm['message'])): ?>
+            <?php $catOk = ($categoryForm['type'] ?? '') === 'success'; ?>
+            <div class="alert <?= $catOk ? 'alert-success' : 'alert-danger' ?>" role="<?= $catOk ? 'status' : 'alert' ?>">
+                <i class="fa-solid <?= $catOk ? 'fa-circle-check' : 'fa-triangle-exclamation' ?>"></i> <span><?= htmlspecialchars($categoryForm['message']) ?></span>
+            </div>
+        <?php endif; ?>
+
+        <form method="POST" class="cat-add">
+            <?= csrfField() ?>
+            <input type="hidden" name="action" value="category_add">
+            <div class="field" style="flex:1; margin:0;">
+                <label for="new_category_name">New category</label>
+                <?php $newCatError = ($categoryForm['field'] ?? null) === 'new'; ?>
+                <input type="text" id="new_category_name" name="category_name" required minlength="2" maxlength="100" placeholder="e.g. Bath Series"
+                       value="<?= $newCatError ? htmlspecialchars($categoryForm['value'] ?? '') : '' ?>"
+                       class="input<?= $newCatError ? ' is-invalid' : '' ?>"<?= $newCatError ? ' aria-invalid="true"' : '' ?>>
+            </div>
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-plus"></i> Add category</button>
+        </form>
+
+        <div class="a-table-wrap" style="margin-top:1rem;">
+            <table class="a-table">
+                <thead>
+                    <tr><th>Name</th><th>Products</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($categories)): ?>
+                        <tr><td colspan="4" class="empty-row">No categories yet. Add the first one above.</td></tr>
+                    <?php endif; ?>
+                    <?php foreach ($categories as $c): ?>
+                        <?php
+                            $cid = (int)$c['id'];
+                            $renameError = ($categoryForm['field'] ?? null) === $cid;
+                            $count = (int)$c['product_count'];
+                        ?>
+                        <tr>
+                            <td>
+                                <form method="POST" class="cat-rename">
+                                    <?= csrfField() ?>
+                                    <input type="hidden" name="action" value="category_rename">
+                                    <input type="hidden" name="category_id" value="<?= $cid ?>">
+                                    <input type="text" name="category_name" required minlength="2" maxlength="100" aria-label="Category name"
+                                           value="<?= htmlspecialchars($renameError ? ($categoryForm['value'] ?? '') : $c['name']) ?>"
+                                           class="input<?= $renameError ? ' is-invalid' : '' ?>"<?= $renameError ? ' aria-invalid="true"' : '' ?>>
+                                    <button type="submit" class="btn btn-secondary btn-sm" title="Save the new name"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+                                </form>
+                            </td>
+                            <td class="muted"><?= $count ?></td>
+                            <td>
+                                <span class="status-pill <?= $c['status'] === 'active' ? 'pill-ok' : 'pill-mute' ?>"><?= ucfirst($c['status']) ?></span>
+                            </td>
+                            <td>
+                                <div class="row-actions">
+                                    <form method="POST">
+                                        <?= csrfField() ?>
+                                        <input type="hidden" name="action" value="category_status">
+                                        <input type="hidden" name="category_id" value="<?= $cid ?>">
+                                        <?php if ($c['status'] === 'active'): ?>
+                                            <input type="hidden" name="status" value="inactive">
+                                            <button type="submit" class="btn btn-secondary btn-sm"><i class="fa-solid fa-eye-slash"></i> Deactivate</button>
+                                        <?php else: ?>
+                                            <input type="hidden" name="status" value="active">
+                                            <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-circle-check"></i> Activate</button>
+                                        <?php endif; ?>
+                                    </form>
+                                    <?php if ($count === 0): ?>
+                                        <form method="POST" onsubmit="return confirm(<?= htmlspecialchars(json_encode('Delete the category "' . $c['name'] . '"?'), ENT_QUOTES) ?>)">
+                                            <?= csrfField() ?>
+                                            <input type="hidden" name="action" value="category_delete">
+                                            <input type="hidden" name="category_id" value="<?= $cid ?>">
+                                            <button type="submit" class="btn btn-danger btn-sm" title="Delete category" aria-label="Delete category <?= htmlspecialchars($c['name']) ?>"><i class="fa-solid fa-trash"></i></button>
+                                        </form>
+                                    <?php else: ?>
+                                        <button type="button" class="btn btn-danger btn-sm" disabled title="Categories with products can't be deleted. Deactivate it instead." aria-label="Delete not available: category has products"><i class="fa-solid fa-trash"></i></button>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<style>
+.modal-card.cat-modal { max-width: 860px; }
+.cat-modal .a-table td { padding-top: .5rem; padding-bottom: .5rem; }
+.cat-add { display: flex; gap: .6rem; align-items: flex-end; flex-wrap: wrap; }
+.cat-rename { display: flex; gap: .4rem; align-items: center; min-width: 260px; }
+.cat-label { display: flex; justify-content: space-between; align-items: center; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--glow-deep, #15803d); font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+.cat-rename .input { min-width: 0; flex: 1; padding-top: .4rem; padding-bottom: .4rem; }
+</style>
 
 <div id="viewModal" class="modal-overlay" style="display: none;">
     <div class="modal-card">
@@ -424,6 +664,16 @@ function openViewModal(p) {
     document.getElementById('viewModal').style.display = 'flex';
 }
 function closeViewModal() { document.getElementById('viewModal').style.display = 'none'; }
+
+function openCategoriesModal() { document.getElementById('categoriesModal').style.display = 'flex'; }
+function closeCategoriesModal() { document.getElementById('categoriesModal').style.display = 'none'; }
+<?php if (!empty($categoryForm['open'])): ?>
+document.addEventListener('DOMContentLoaded', function () {
+    openCategoriesModal();
+    var bad = document.querySelector('#categoriesModal .is-invalid');
+    if (bad) { bad.focus(); bad.select(); }
+});
+<?php endif; ?>
 <?php if ($addOld !== null): ?>
 document.addEventListener('DOMContentLoaded', openAddModal);
 <?php endif; ?>

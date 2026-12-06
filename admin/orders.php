@@ -241,8 +241,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($prevStatus === false) {
                     $db->rollBack();
                     $error = 'This order no longer exists.';
+                } elseif ($prevStatus === 'delivered') {
+                    // Delivered orders are completed sales: keep them for sales reports, receipts and the customer's history.
+                    $db->rollBack();
+                    $error = 'Delivered orders cannot be deleted. They are kept as a record of completed sales.';
                 } else {
-                    if (!in_array($prevStatus, ['cancelled', 'delivered'], true)) {
+                    if ($prevStatus !== 'cancelled') {
                         restoreOrderStock($db, $id);
                     }
 
@@ -375,6 +379,11 @@ require_once __DIR__ . '/includes/header.php';
                                     <button onclick='openStatusModal(<?= jsonAttr($o) ?>)' title="Update Status" class="btn btn-primary btn-sm">
                                         <i class="fa-solid fa-arrows-rotate"></i> Status
                                     </button>
+                                    <?php if ($o['status'] === 'delivered'): ?>
+                                        <button type="button" class="btn btn-danger btn-sm" disabled title="Delivered orders can't be deleted" aria-label="Delete not available: order is delivered">
+                                            <i class="fa-solid fa-lock"></i>
+                                        </button>
+                                    <?php else: ?>
                                     <form method="POST" onsubmit="return confirm('Are you sure you want to delete this order record?')">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="delete">
@@ -383,6 +392,7 @@ require_once __DIR__ . '/includes/header.php';
                                             <i class="fa-solid fa-trash"></i>
                                         </button>
                                     </form>
+                                    <?php endif; ?>
                                 </div>
                             </td>
                         </tr>

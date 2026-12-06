@@ -14,6 +14,7 @@ if (function_exists('isCustomerLoggedIn') && !isCustomerLoggedIn()) {
     exit;
 }
 
+enforceActiveCustomerAccount();
 syncCustomerCart();
 
 if (empty($_SESSION['cart'])) {

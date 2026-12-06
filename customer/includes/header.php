@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/smis.php';
 
+enforceActiveCustomerAccount();
 syncCustomerCart();
 
 // SMIS chat bubble: shown to customers and guests when an admin has it switched on and a Gemini key is set.

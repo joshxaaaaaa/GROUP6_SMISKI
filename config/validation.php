@@ -159,6 +159,37 @@ function getFlash($type) {
     return $message;
 }
 
+/**
+ * Signs out a customer whose account an admin has deactivated (or deleted) since they logged in.
+ * Call before any output on customer pages and before placing an order.
+ */
+function enforceActiveCustomerAccount() {
+    if (!isset($_SESSION['user_id']) || ($_SESSION['user_role'] ?? 'customer') === 'admin') {
+        return;
+    }
+    try {
+        $stmt = getDB()->prepare("SELECT status FROM users WHERE id = ? AND role = 'customer'");
+        $stmt->execute([(int)$_SESSION['user_id']]);
+        $status = $stmt->fetchColumn();
+    } catch (Exception $e) {
+        logAppError('Customer status check failed', $e);
+        return;
+    }
+    if ($status === 'active') {
+        return;
+    }
+    $message = 'Your account is inactive, so you have been signed out. Please contact us if you think this is a mistake.';
+    $_SESSION = [];
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
+    if (isAjaxRequest()) {
+        jsonResponse(401, ['success' => false, 'message' => $message, 'redirect' => 'login.php']);
+    }
+    setFlash('error', $message);
+    redirectTo('login.php');
+}
+
 function setFormState($form, array $errors, array $old = []) {
     foreach (['password', 'password_confirm', 'card_number', 'card_cvv', 'card_expiry', 'csrf_token', 'form_token'] as $secret) {
         unset($old[$secret]);

@@ -18,17 +18,44 @@ $editOld = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $v = new Validator($_POST);
-    $action = $v->choice('action', ['edit', 'delete'], ['message' => MSG_INVALID_OPERATION]);
+    $action = $v->choice('action', ['edit', 'delete', 'set_status'], ['message' => MSG_INVALID_OPERATION]);
     $id = $v->id('id');
     if ($action === null || $id === null) {
         abortRequest(400, MSG_INVALID_OPERATION, 'customers.php');
     }
 
-    $find = $db->prepare("SELECT id, full_name, email FROM users WHERE id = ? AND role = 'customer'");
+    $find = $db->prepare("SELECT id, full_name, email, status, email_verified_at FROM users WHERE id = ? AND role = 'customer'");
     $find->execute([$id]);
     $customer = $find->fetch();
     if (!$customer) {
         abortRequest(404, 'This customer record no longer exists.', 'customers.php');
+    }
+
+    if ($action === 'set_status') {
+        $newStatus = $v->choice('status', ['active', 'inactive'], ['message' => MSG_INVALID_OPERATION]);
+        if ($newStatus === null) {
+            abortRequest(400, MSG_INVALID_OPERATION, 'customers.php');
+        }
+        if ($newStatus === 'active' && $customer['email_verified_at'] === null) {
+            // Unverified accounts stay inactive until the customer confirms their email by OTP.
+            setFlash('error', '"' . $customer['full_name'] . '" has not verified their email yet, so the account cannot be activated. It activates automatically once they verify.');
+            redirectTo('customers.php');
+        }
+        if ($customer['status'] === $newStatus) {
+            setFlash('success', '"' . $customer['full_name'] . '" is already ' . $newStatus . '.');
+            redirectTo('customers.php');
+        }
+        try {
+            $db->prepare("UPDATE users SET status = ? WHERE id = ? AND role = 'customer'")->execute([$newStatus, $id]);
+            logActivity($_SESSION['user_id'], $newStatus === 'active' ? 'CUSTOMER_ACTIVATED' : 'CUSTOMER_DEACTIVATED',
+                ($newStatus === 'active' ? 'Activated' : 'Deactivated') . " customer ID $id");
+            setFlash('success', $newStatus === 'active'
+                ? '"' . $customer['full_name'] . '" is active again and can log in.'
+                : '"' . $customer['full_name'] . '" is deactivated. They are signed out and cannot log in until you activate the account.');
+        } catch (Exception $e) {
+            setFlash('error', 'Status not changed. ' . safeErrorMessage($e, 'Customer status change failed'));
+        }
+        redirectTo('customers.php');
     }
 
     if ($action === 'edit') {
@@ -149,6 +176,9 @@ require_once __DIR__ . '/includes/header.php';
                                 <span class="status-pill <?= $c['status'] === 'active' ? 'pill-ok' : 'pill-warn' ?>">
                                     <?= ucfirst($c['status']) ?>
                                 </span>
+                                <?php if ($c['email_verified_at'] === null): ?>
+                                    <span class="sub">Email not verified</span>
+                                <?php endif; ?>
                             </td>
                             <td>
                                 <div class="row-actions">
@@ -161,6 +191,31 @@ require_once __DIR__ . '/includes/header.php';
                                     <a href="customer_consents.php?id=<?= (int)$c['id'] ?>" class="btn btn-secondary btn-sm" title="View consent history">
                                         <i class="fa-solid fa-file-shield"></i> Consent history
                                     </a>
+                                    <?php if ($c['status'] === 'active'): ?>
+                                        <form method="POST" onsubmit="return confirm(<?= htmlspecialchars(json_encode('Deactivate ' . $c['full_name'] . '? They will be signed out and cannot log in until you activate the account again.'), ENT_QUOTES) ?>)">
+                                            <?= csrfField() ?>
+                                            <input type="hidden" name="action" value="set_status">
+                                            <input type="hidden" name="status" value="inactive">
+                                            <input type="hidden" name="id" value="<?= (int)$c['id'] ?>">
+                                            <button type="submit" class="btn btn-secondary btn-sm" title="Deactivate account">
+                                                <i class="fa-solid fa-user-slash"></i> Deactivate
+                                            </button>
+                                        </form>
+                                    <?php elseif ($c['email_verified_at'] === null): ?>
+                                        <button type="button" class="btn btn-secondary btn-sm" disabled title="Activates automatically once the customer verifies their email">
+                                            <i class="fa-solid fa-user-check"></i> Activate
+                                        </button>
+                                    <?php else: ?>
+                                        <form method="POST">
+                                            <?= csrfField() ?>
+                                            <input type="hidden" name="action" value="set_status">
+                                            <input type="hidden" name="status" value="active">
+                                            <input type="hidden" name="id" value="<?= (int)$c['id'] ?>">
+                                            <button type="submit" class="btn btn-primary btn-sm" title="Activate account">
+                                                <i class="fa-solid fa-user-check"></i> Activate
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
                                     <form method="POST" onsubmit="return confirm('Are you sure you want to delete this customer record?')">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="delete">

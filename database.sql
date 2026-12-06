@@ -195,6 +195,7 @@ CREATE TABLE contact_messages (
     is_read TINYINT(1) DEFAULT 0,
     admin_reply TEXT NULL,
     replied_at DATETIME NULL,
+    reply_emailed_at DATETIME NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_is_read (is_read)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

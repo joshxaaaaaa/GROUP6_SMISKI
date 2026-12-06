@@ -1,5 +1,13 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../config/support_email.php';
+
+/** A sender is a guest when no customer account uses their email, so they can't see replies in My Messages. */
+function contactSenderIsGuest(PDO $db, string $email): bool {
+    $stmt = $db->prepare("SELECT 1 FROM users WHERE email = ? AND role = 'customer' LIMIT 1");
+    $stmt->execute([$email]);
+    return $stmt->fetchColumn() === false;
+}
 
 if (!isAdminLoggedIn()) {
     header("Location: login.php");
@@ -39,12 +47,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             http_response_code(422);
         } else {
             try {
-                $stmt = $db->prepare("UPDATE contact_messages SET admin_reply = ?, is_read = 1, replied_at = NOW() WHERE id = ?");
+                $stmt = $db->prepare("UPDATE contact_messages SET admin_reply = ?, is_read = 1, replied_at = NOW(), reply_emailed_at = NULL WHERE id = ?");
                 $stmt->execute([$replyText, $id]);
-                if (function_exists('logActivity') && $userId) {
-                    logActivity($userId, 'MESSAGE_REPLIED', "Replied to customer message ID $id");
+                $isGuest = contactSenderIsGuest($db, (string)$ticket['email']);
+                $emailResult = null;
+                if ($isGuest) {
+                    // Guests can't log in to see My Messages, so the reply is emailed to them.
+                    $emailResult = sendContactReplyEmail($ticket, $replyText);
+                    if ($emailResult === 'sent') {
+                        $db->prepare("UPDATE contact_messages SET reply_emailed_at = NOW() WHERE id = ?")->execute([$id]);
+                    }
                 }
-                setFlash('success', 'Reply saved successfully! The customer can now see it under My Messages.');
+                if (function_exists('logActivity') && $userId) {
+                    logActivity($userId, 'MESSAGE_REPLIED', ($isGuest ? "Replied to guest message ID $id (email $emailResult)" : "Replied to customer message ID $id"));
+                }
+                if (!$isGuest) {
+                    setFlash('success', 'Reply saved successfully! The customer can now see it under My Messages.');
+                } elseif ($emailResult === 'sent') {
+                    setFlash('success', 'Reply sent! It was emailed to ' . $ticket['email'] . ', because guests have no My Messages page.');
+                } elseif ($emailResult === 'skipped') {
+                    setFlash('success', 'Reply saved. It was not emailed because ' . $ticket['email'] . ' is a reserved test address that cannot receive mail.');
+                } else {
+                    setFlash('error', 'Reply saved, but the email to ' . $ticket['email'] . ' could not be sent, so the guest has not received it yet. Check the email settings, then open Reply and send it again.');
+                }
                 redirectTo('messages.php');
             } catch (Exception $e) {
                 $replyOld = $ticket;
@@ -70,7 +95,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$messagesList = $db->query("SELECT * FROM contact_messages ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+$messagesList = $db->query("
+    SELECT m.*, NOT EXISTS (SELECT 1 FROM users u WHERE u.email = m.email AND u.role = 'customer') AS is_guest
+    FROM contact_messages m
+    ORDER BY m.id DESC
+")->fetchAll(PDO::FETCH_ASSOC);
+foreach ($messagesList as &$row) {
+    $row['is_guest'] = (bool)(int)$row['is_guest'];
+}
+unset($row);
+if ($replyOld !== null) {
+    $replyOld['is_guest'] = contactSenderIsGuest($db, (string)$replyOld['email']);
+}
 
 require_once __DIR__ . '/includes/header.php';
 ?>
@@ -112,6 +148,9 @@ require_once __DIR__ . '/includes/header.php';
                             <td>
                                 <span class="cell-strong"><?= htmlspecialchars($m['name']) ?></span>
                                 <span class="sub"><?= htmlspecialchars($m['email']) ?></span>
+                                <span class="status-pill <?= $m['is_guest'] ? 'pill-mute' : 'pill-info' ?>" style="margin-top:.3rem;">
+                                    <i class="fa-solid <?= $m['is_guest'] ? 'fa-user-secret' : 'fa-user' ?>"></i> <?= $m['is_guest'] ? 'Guest' : 'Customer' ?>
+                                </span>
                             </td>
                             <td>
                                 <span class="cell-strong" style="display:block;"><?= htmlspecialchars($m['subject']) ?></span>
@@ -119,7 +158,11 @@ require_once __DIR__ . '/includes/header.php';
                             </td>
                             <td class="muted" style="white-space:nowrap;"><?= date('M d, Y h:i A', strtotime($m['created_at'])) ?></td>
                             <td>
-                                <?php if (!empty($m['admin_reply'])): ?>
+                                <?php if (!empty($m['admin_reply']) && $m['is_guest'] && empty($m['reply_emailed_at'])): ?>
+                                    <span class="status-pill pill-warn" title="The reply is saved but was not emailed. Open Reply and send it again."><i class="fa-solid fa-envelope-circle-check"></i> Replied, not emailed</span>
+                                <?php elseif (!empty($m['admin_reply']) && $m['is_guest']): ?>
+                                    <span class="status-pill pill-ok"><i class="fa-solid fa-envelope-circle-check"></i> Replied by email</span>
+                                <?php elseif (!empty($m['admin_reply'])): ?>
                                     <span class="status-pill pill-ok"><i class="fa-solid fa-check-double"></i> Replied</span>
                                 <?php elseif ($m['is_read']): ?>
                                     <span class="status-pill pill-mute">Read</span>
@@ -183,7 +226,8 @@ require_once __DIR__ . '/includes/header.php';
             <input type="hidden" name="action" value="reply">
             <input type="hidden" name="id" id="reply_id">
             <div class="muted" style="margin-bottom:.35rem;"><strong>To:</strong> <span id="reply_to"></span></div>
-            <div class="muted" style="margin-bottom:1rem;"><strong>Subject:</strong> <span id="reply_subj"></span></div>
+            <div class="muted" style="margin-bottom:.75rem;"><strong>Subject:</strong> <span id="reply_subj"></span></div>
+            <div id="reply_delivery" class="alert alert-info" role="note" style="margin-bottom:1rem;"></div>
             <div class="field">
                 <label for="reply_text">Reply message</label>
                 <textarea name="admin_reply" id="reply_text" rows="5" required minlength="2" maxlength="2000" data-counter<?= invalidAttr($replyErrors, 'admin_reply') ?> placeholder="Type your response here..." class="textarea<?= invalidClass($replyErrors, 'admin_reply') ?>"></textarea>
@@ -222,6 +266,16 @@ function openReplyModal(m, keepErrors) {
     document.getElementById('reply_to').innerText = m.name + ' (' + m.email + ')';
     document.getElementById('reply_subj').innerText = m.subject;
     document.getElementById('reply_text').value = m.admin_reply || '';
+    var delivery = document.getElementById('reply_delivery');
+    delivery.innerHTML = '';
+    var icon = document.createElement('i');
+    icon.className = m.is_guest ? 'fa-solid fa-envelope' : 'fa-solid fa-inbox';
+    var note = document.createElement('span');
+    note.textContent = m.is_guest
+        ? ' This sender is a guest with no account. Your reply will be emailed to ' + m.email + '.'
+        : ' This sender has a customer account. They will see your reply under My Messages.';
+    delivery.appendChild(icon);
+    delivery.appendChild(note);
     document.getElementById('replyModal').style.display = 'flex';
 }
 function closeReplyModal() { document.getElementById('replyModal').style.display = 'none'; }
