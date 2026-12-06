@@ -1,4 +1,4 @@
-USE ecommerce_activity_db;
+USE db_smiski;
 
 -- Removes the PayMongo payment gateway (migration 006, which is no longer in the project).
 -- Checkout is back to Cash on Delivery, GCash receipt upload and the card form.

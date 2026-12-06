@@ -1,9 +1,9 @@
-DROP DATABASE IF EXISTS ecommerce_activity_db;
-CREATE DATABASE ecommerce_activity_db
+DROP DATABASE IF EXISTS db_smiski;
+CREATE DATABASE db_smiski
 CHARACTER SET utf8mb4
 COLLATE utf8mb4_unicode_ci;
 
-USE ecommerce_activity_db;
+USE db_smiski;
 
 CREATE TABLE users (
     id INT PRIMARY KEY AUTO_INCREMENT,

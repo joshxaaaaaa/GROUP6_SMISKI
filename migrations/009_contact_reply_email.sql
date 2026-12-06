@@ -1,4 +1,4 @@
-USE ecommerce_activity_db;
+USE db_smiski;
 
 -- Admin replies to guest Contact Us messages are emailed (guests have no My Messages page).
 -- reply_emailed_at records when the latest reply was emailed. Safe to run more than once.

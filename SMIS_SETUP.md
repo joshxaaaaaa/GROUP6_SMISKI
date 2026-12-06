@@ -38,7 +38,7 @@ SMIS remembers the last 20 messages (about 10 exchanges) of the current chat. Lo
 ## 1. Local setup (XAMPP)
 
 1. Get an API key: go to https://aistudio.google.com and choose **Get API key**, then **Create API key**.
-2. Run `migrations/007_smis_chat.sql` once on `ecommerce_activity_db` (already done locally).
+2. Run `migrations/007_smis_chat.sql` once on `db_smiski` (already done locally).
 3. Open `config/gemini.local.php`, which git ignores, and set `'api_key' => '...'`. To create the file, copy `config/gemini.local.example.php`. Never commit the key or put it in JavaScript.
 4. Reload any store page. The **Ask SMIS** bubble appears at the bottom right.
 

@@ -1,4 +1,4 @@
-USE ecommerce_activity_db;
+USE db_smiski;
 
 CREATE TABLE IF NOT EXISTS saved_products (
     id INT PRIMARY KEY AUTO_INCREMENT,

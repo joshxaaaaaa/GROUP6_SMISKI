@@ -1,4 +1,4 @@
-USE ecommerce_activity_db;
+USE db_smiski;
 
 -- SMIS, the Gemini-powered shopping assistant.
 -- Conversations and messages are kept for the admin review page and for short-term chat memory,

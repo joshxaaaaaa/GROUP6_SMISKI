@@ -1,4 +1,4 @@
-USE ecommerce_activity_db;
+USE db_smiski;
 
 -- Structured Philippine addresses (PSGC codes and names from https://psgc.gitlab.io/api/).
 -- `users.address` and `orders.delivery_address` keep the full composed address so receipts,
