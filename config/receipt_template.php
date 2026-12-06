@@ -4,8 +4,8 @@ function receiptPaymentStatusLabel(array $order)
 {
     $paymentStatus = strtolower(trim((string)($order['payment_status'] ?? 'unpaid')));
     $paymentMethod = strtolower(trim((string)($order['payment_method'] ?? '')));
-    $isGcash = ($order['payment_provider'] ?? '') !== 'paymongo'
-        && (strpos($paymentMethod, 'gcash') !== false || strpos($paymentMethod, 'wallet') !== false);
+    $isGcash = strpos($paymentMethod, 'gcash') !== false
+        || strpos($paymentMethod, 'wallet') !== false;
 
     if (
         $paymentStatus === 'pending_verification'

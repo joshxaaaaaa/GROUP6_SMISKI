@@ -240,15 +240,11 @@ require_once __DIR__ . '/includes/header.php';
 
                                     <?php
                                     $pMethodLower = strtolower($order['payment_method']);
-                                    $isOnlineOrder = ($order['payment_provider'] ?? '') === 'paymongo';
-                                    $isGcashOrder = !$isOnlineOrder && (strpos($pMethodLower, 'gcash') !== false || strpos($pMethodLower, 'wallet') !== false);
+                                    $isGcashOrder = strpos($pMethodLower, 'gcash') !== false || strpos($pMethodLower, 'wallet') !== false;
                                     $isCodOrder = strpos($pMethodLower, 'cod') !== false;
                                     $payStatus = $order['payment_status'] ?? 'unpaid';
                                     ?>
                                     <div class="kv"><b>Payment method:</b> <?= htmlspecialchars($order['payment_method']) ?></div>
-                                    <?php if ($isOnlineOrder && $payStatus === 'paid'): ?>
-                                        <div style="margin-bottom: 1rem;"><span class="status-pill st-delivered"><i class="fa-solid fa-circle-check"></i> Paid online via PayMongo</span></div>
-                                    <?php endif; ?>
 
                                     <?php if ($isGcashOrder): ?>
                                         <div style="margin-bottom: 1rem;">

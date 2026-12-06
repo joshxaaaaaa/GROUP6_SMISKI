@@ -13,7 +13,6 @@
  */
 
 require_once __DIR__ . '/gemini.php';
-require_once __DIR__ . '/payment.php';
 
 const SMIS_NAME = 'SMIS';
 const SMIS_MAX_MESSAGE_LENGTH = 500;
@@ -471,18 +470,13 @@ function smisToolStoreInfo(PDO $db, array $args): array {
         $info['shipping'] = 'A flat shipping fee of ' . smisPeso($s['shipping_cost']) . ' is added to every order. Delivery goes to the address and phone number given at checkout (anywhere in the Philippines). Delivery time depends on location, carrier and weather. Order status can be followed in My Profile > Track Orders: pending (received), processing (being prepared), shipped (on the way), delivered, or cancelled.';
     }
     if (in_array($topic, ['payment', 'all'], true)) {
-        $methods = ['Cash on Delivery (pay when the order arrives)'];
-        if (paymongoEnabled()) {
-            $names = ['card' => 'credit/debit card', 'gcash' => 'GCash', 'paymaya' => 'Maya', 'grab_pay' => 'GrabPay', 'qrph' => 'QR Ph',
-                'shopee_pay' => 'ShopeePay', 'billease' => 'BillEase', 'dob' => 'online banking', 'dob_ubp' => 'UnionBank online'];
-            $online = array_map(function ($t) use ($names) { return $names[$t] ?? str_replace('_', ' ', $t); }, paymongoConfig()['payment_method_types']);
-            $methods[] = 'Pay online (' . implode(', ', $online) . ') on PayMongo\'s secure page. The order is placed only after PayMongo confirms the payment; a cancelled or failed payment places no order and charges nothing. Online payments need a total of at least ₱20.';
-        }
         $info['payment'] = [
-            'methods' => $methods,
-            'note' => paymongoEnabled()
-                ? 'Choose the payment method at checkout. Card and e-wallet details are entered on PayMongo, never in this chat.'
-                : 'Online payment is not available right now, so Cash on Delivery is the only option at checkout.',
+            'methods' => [
+                'Cash on Delivery (COD): pay in cash when the order arrives.',
+                'E-Wallet / GCash / Maya: send the payment to the store account shown at checkout, then upload a screenshot of the receipt. The order shows "pending verification" until an admin checks the receipt.',
+                'Credit / Debit Card (Visa or Mastercard): enter the card details on the checkout page.',
+            ],
+            'note' => 'Choose the payment method at checkout. Payment details are entered only on the checkout page, never in this chat.',
         ];
     }
     if (in_array($topic, ['tax', 'all'], true)) {
@@ -514,7 +508,7 @@ function smisToolStoreInfo(PDO $db, array $args): array {
         ];
     }
     if (in_array($topic, ['returns', 'all'], true)) {
-        $info['returns'] = 'There is no automatic return or refund process. For a wrong, missing or damaged item, the customer should contact the team (Contact Us or the "Talk to a person" button) with the order number and details; the team reviews each request under Philippine consumer-protection rules. Changing or cancelling an order may not be possible once it is being prepared or has shipped, so contact the team as soon as possible. Online payment refunds are handled by the team through PayMongo.';
+        $info['returns'] = 'There is no automatic return or refund process. For a wrong, missing or damaged item, the customer should contact the team (Contact Us or the "Talk to a person" button) with the order number and details; the team reviews each request under Philippine consumer-protection rules. Changing or cancelling an order may not be possible once it is being prepared or has shipped, so contact the team as soon as possible.';
     }
     if (in_array($topic, ['ordering', 'all'], true)) {
         $info['ordering'] = 'Add products to the cart, then check out. Checkout needs a customer account with a verified email. At checkout the customer confirms the delivery address, picks a discount if eligible, and chooses a payment method. A confirmation and receipt are emailed, and the order appears in Track Orders. Products can also be saved to a Saved List with the heart button.';

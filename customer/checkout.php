@@ -1,7 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/ph_address.php';
-require_once __DIR__ . '/../config/payment.php';
 
 if (function_exists('isAdminLoggedIn') && isAdminLoggedIn()) {
     header("Location: index.php");
@@ -24,6 +23,11 @@ if (empty($_SESSION['cart'])) {
 
 $db = getDB();
 
+try {
+    $db->exec("ALTER TABLE orders ADD COLUMN payment_receipt VARCHAR(255) NULL AFTER payment_method");
+    $db->exec("ALTER TABLE orders ADD COLUMN payment_status VARCHAR(50) DEFAULT 'unpaid' AFTER payment_receipt");
+} catch (Exception $e) {
+}
 
 $shippingCost = 50.00;
 $taxRate = 12.0; 
@@ -79,7 +83,7 @@ if ($cartProblems) {
     exit;
 }
 
-$accountStmt = $db->prepare("SELECT id, status, email, address, street_address, region_code, region_name, province_code, province_name, city_code, city_name, barangay_code, barangay_name FROM users WHERE id = ? AND role = 'customer'");
+$accountStmt = $db->prepare("SELECT id, status, address, street_address, region_code, region_name, province_code, province_name, city_code, city_name, barangay_code, barangay_name FROM users WHERE id = ? AND role = 'customer'");
 $accountStmt->execute([(int)$_SESSION['user_id']]);
 $account = $accountStmt->fetch();
 if (!$account || $account['status'] !== 'active') {
@@ -92,14 +96,28 @@ if (!$account || $account['status'] !== 'active') {
 
 $checkoutDiscounts = getCheckoutDiscounts((int)$account['id'], $subtotal);
 
-$error = getFlash('error');
+$error = '';
 $errors = [];
 $old = [];
 
-$onlinePaymentAvailable = paymongoEnabled();
-$allowedPaymentMethods = [PAYMENT_METHOD_COD];
-if ($onlinePaymentAvailable) {
-    $allowedPaymentMethods[] = PAYMENT_METHOD_ONLINE;
+$allowedPaymentMethods = ['Cash on Delivery (COD)', 'E-Wallet / GCash', 'Credit / Debit Card'];
+
+function isValidCardNumber($digits) {
+    if (!preg_match('/^\d{13,19}$/', $digits)) {
+        return false;
+    }
+    $sum = 0;
+    $double = false;
+    for ($i = strlen($digits) - 1; $i >= 0; $i--) {
+        $n = (int)$digits[$i];
+        if ($double) {
+            $n *= 2;
+            if ($n > 9) $n -= 9;
+        }
+        $sum += $n;
+        $double = !$double;
+    }
+    return $sum % 10 === 0;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -136,7 +154,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    $isOnline = $paymentChoice === PAYMENT_METHOD_ONLINE;
+    $paymentMethod = (string)$paymentChoice;
+    $paymentReceipt = null;
+    $paymentStatus = 'unpaid';
+    $isGcash = $paymentChoice === 'E-Wallet / GCash';
+    $isCard = $paymentChoice === 'Credit / Debit Card';
+    $receiptCheck = null;
+
+    if ($isGcash) {
+        $paymentStatus = 'pending_verification';
+        $receiptCheck = checkImageUpload('payment_receipt', allowedImageTypes(false), UPLOAD_MAX_BYTES, true);
+        if ($receiptCheck['error'] !== null) {
+            $v->addError('payment_receipt', $receiptCheck['error'] === MSG_REQUIRED
+                ? 'Please upload a screenshot of your GCash payment receipt.'
+                : $receiptCheck['error']);
+        }
+    } elseif ($isCard) {
+        $cardName = $v->personName('card_name', ['patternMessage' => 'Please enter the cardholder name as shown on the card.']);
+        $cardNumber = preg_replace('/[\s-]+/', '', $v->text('card_number', ['required' => true, 'max' => 23]));
+        if (!$v->hasError('card_number') && !isValidCardNumber($cardNumber)) {
+            $v->addError('card_number', 'Please enter a valid card number (13 to 19 digits).');
+        }
+        $cardExpiry = $v->text('card_expiry', ['required' => true, 'max' => 5]);
+        if (!$v->hasError('card_expiry')) {
+            if (!preg_match('/^(0[1-9]|1[0-2])\/(\d{2})$/', $cardExpiry, $m)) {
+                $v->addError('card_expiry', 'Please enter a valid expiry date in MM/YY format.');
+            } elseif (mktime(0, 0, 0, (int)$m[1] + 1, 1, 2000 + (int)$m[2]) <= time()) {
+                $v->addError('card_expiry', 'This card has expired. Please use a different card.');
+            }
+        }
+        $cardCvv = $v->text('card_cvv', ['required' => true, 'max' => 4]);
+        if (!$v->hasError('card_cvv') && !preg_match('/^\d{3,4}$/', $cardCvv)) {
+            $v->addError('card_cvv', 'Please enter the 3- or 4-digit security code (CVV).');
+        }
+        $old['card_name'] = $cardName;
+        if (!$v->fails()) {
+            $paymentStatus = 'paid';
+            $paymentMethod = 'Card (ending in ' . substr($cardNumber, -4) . ')';
+        }
+    }
+
     $errors = $v->errors();
 
     if ($errors) {
@@ -153,113 +210,126 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (empty($errors)) {
-        $customerId = (int)$account['id'];
-
-        // Works out discount, tax and total. $lock re-reads the discount FOR UPDATE inside a transaction.
-        $priceOrder = function ($lock) use ($selectedDiscount, $customerId, $subtotal, $taxRate, $shippingCost) {
-            $pricing = ['discount_amount' => 0, 'discount_type' => 'None', 'discount_id' => null];
-            if ($selectedDiscount !== null) {
-                $current = fetchDiscountWithStatus($selectedDiscount['id'], $lock);
-                $discountError = $current ? discountEligibilityError($current, countCompletedOrders($customerId), $subtotal) : MSG_DISCOUNT_UNAVAILABLE;
-                if ($discountError !== '') {
-                    throw new UserFacingException($discountError . ' Please review your discount and try again.', 409);
-                }
-                $pricing = [
-                    'discount_amount' => calculateDiscountAmount($current, $subtotal),
-                    'discount_type' => discountOrderLabel($current),
-                    'discount_id' => (int)$current['id'],
-                ];
-            }
-            $discountedSubtotal = $subtotal - $pricing['discount_amount'];
-            $pricing['tax_amount'] = round($discountedSubtotal * ($taxRate / 100), 2);
-            $pricing['total_amount'] = round($discountedSubtotal + $pricing['tax_amount'] + $shippingCost, 2);
-            return $pricing;
-        };
+        $discountAmount = 0;
+        $discountType = 'None';
+        $discountId = null;
 
         try {
-            if ($isOnline) {
-                // No order yet: it is created only after PayMongo confirms the payment
-                // (customer/payment_return.php or webhooks/paymongo.php).
-                $pricing = $priceOrder(false);
-                $checkoutUrl = paymongoStartCheckout($db, [
-                    'customer_id' => $customerId,
-                    'customer_name' => $customerName,
-                    'email' => $account['email'],
-                    'phone' => $phone,
-                    'address' => $phAddress,
-                    'items' => $cartItems,
-                    'subtotal' => $subtotal,
-                    'discount_id' => $pricing['discount_id'],
-                    'discount_type' => $pricing['discount_type'],
-                    'discount_amount' => $pricing['discount_amount'],
-                    'shipping_cost' => $shippingCost,
-                    'tax_amount' => $pricing['tax_amount'],
-                    'total_amount' => $pricing['total_amount'],
-                ]);
-                logActivity($customerId, 'PAYMENT_STARTED', 'Started PayMongo payment of ₱' . number_format($pricing['total_amount'], 2));
-                header('Location: ' . $checkoutUrl, true, 303);
-                exit;
+            if ($isGcash) {
+                $paymentReceipt = storeCheckedUpload($receiptCheck, 'receipts', 'gcash');
             }
 
             $db->beginTransaction();
-            $pricing = $priceOrder(true);
-            $created = createOrderRecord($db, [
-                'customer_id' => $customerId,
-                'customer_name' => $customerName,
-                'phone' => $phone,
-                'address' => $phAddress,
-                'payment_method' => PAYMENT_METHOD_COD,
-                'payment_status' => 'unpaid',
-                'subtotal' => $subtotal,
-                'discount_type' => $pricing['discount_type'],
-                'discount_amount' => $pricing['discount_amount'],
-                'discount_id' => $pricing['discount_id'],
-                'shipping_cost' => $shippingCost,
-                'tax_amount' => $pricing['tax_amount'],
-                'total_amount' => $pricing['total_amount'],
-                'status' => 'pending',
-            ], $cartItems, true);
-            $db->commit();
-            $orderNum = $created['order_number'];
+            $customerId = (int)$account['id'];
 
-            $receiptEmailSent = false;
-            try {
-                require_once __DIR__ . '/../config/receipt_email.php';
-                $receiptEmailSent = sendOrderReceiptEmail($orderNum, $customerId);
-            } catch (Throwable $emailException) {
-                error_log('Project Smiski receipt email failed for order ' . $orderNum . ' (' . get_class($emailException) . ').');
+            if ($selectedDiscount !== null) {
+                $lockedDiscount = fetchDiscountWithStatus($selectedDiscount['id'], true);
+                $discountError = $lockedDiscount ? discountEligibilityError($lockedDiscount, countCompletedOrders($customerId), $subtotal) : MSG_DISCOUNT_UNAVAILABLE;
+                if ($discountError !== '') {
+                    throw new UserFacingException($discountError . ' Please review your discount and try again.', 409);
+                }
+                $discountAmount = calculateDiscountAmount($lockedDiscount, $subtotal);
+                $discountType = discountOrderLabel($lockedDiscount);
+                $discountId = (int)$lockedDiscount['id'];
+            }
+            $discountedSubtotal = $subtotal - $discountAmount;
+            $taxAmount = round($discountedSubtotal * ($taxRate / 100), 2);
+            $totalAmount = round($discountedSubtotal + $taxAmount + $shippingCost, 2);
+
+            $deliveryColumns = phAddressColumns($phAddress, 'delivery_');
+            $orderColumns = "customer_id, customer_name, phone, delivery_address, " . implode(', ', array_keys($deliveryColumns)) . ", payment_method, payment_receipt, payment_status, subtotal, discount_type, discount_amount, shipping_cost, tax_amount, total_amount, status";
+            $orderValues = [
+                $customerId,
+                $customerName,
+                $phone,
+                $address,
+                ...array_values($deliveryColumns),
+                $paymentMethod,
+                $paymentReceipt,
+                $paymentStatus,
+                $subtotal,
+                $discountType,
+                $discountAmount,
+                $shippingCost,
+                $taxAmount,
+                $totalAmount,
+                'pending'
+            ];
+            if (ordersHaveDiscountColumn()) {
+                $orderColumns .= ", discount_id";
+                $orderValues[] = $discountId;
+            }
+            $orderStmt = $db->prepare("INSERT INTO orders ($orderColumns) VALUES (" . implode(', ', array_fill(0, count($orderValues), '?')) . ")");
+            $orderStmt->execute($orderValues);
+
+            $orderId = $db->lastInsertId();
+
+            $noStmt = $db->prepare("SELECT order_number FROM orders WHERE id = ?");
+            $noStmt->execute([$orderId]);
+            $orderNum = $noStmt->fetchColumn();
+
+            $itemStmt = $db->prepare("INSERT INTO order_items (order_id, product_id, product_name, quantity, price, subtotal) VALUES (?, ?, ?, ?, ?, ?)");
+            $stockStmt = $db->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND status = 'active' AND stock_quantity >= ?");
+            $stockLeftStmt = $db->prepare("SELECT stock_quantity FROM products WHERE id = ?");
+
+            foreach ($cartItems as $item) {
+                $stockStmt->execute([$item['quantity'], $item['id'], $item['quantity']]);
+                if ($stockStmt->rowCount() === 0) {
+                    $stockLeftStmt->execute([$item['id']]);
+                    $left = max(0, (int)$stockLeftStmt->fetchColumn());
+                    throw new UserFacingException('"' . $item['name'] . '": ' . msgInsufficientStock($left) . ' Please update the quantity in your cart.', 409);
+                }
+                $itemStmt->execute([$orderId, $item['id'], $item['name'], $item['quantity'], $item['price'], $item['subtotal']]);
             }
 
-            $discountNote = $pricing['discount_id'] !== null ? " with " . $pricing['discount_type'] . " (-₱" . number_format($pricing['discount_amount'], 2) . ")" : "";
-            logActivity($customerId, 'ORDER_PLACED', "Order $orderNum placed for total amount ₱" . number_format($pricing['total_amount'], 2) . $discountNote);
+            $db->commit();
+
+            $receiptEmailSent = false;
+
+            try {
+                require_once __DIR__ . '/../config/receipt_email.php';
+
+                $receiptEmailSent = sendOrderReceiptEmail(
+                    $orderNum,
+                    $customerId
+                );
+
+            } catch (Throwable $emailException) {
+                error_log(
+                    'Project Smiski receipt email failed for order '
+                    . $orderNum . ' (' . get_class($emailException) . ').'
+                );
+            }
+
+            if (function_exists('logActivity')) {
+                $discountNote = $discountId !== null ? " with " . $discountType . " (-₱" . number_format($discountAmount, 2) . ")" : "";
+                logActivity($_SESSION['user_id'], 'ORDER_PLACED', "Order $orderNum placed for total amount ₱" . number_format($totalAmount, 2) . $discountNote);
+            }
 
             $_SESSION['cart'] = [];
             persistCart();
             $_SESSION['latest_order'] = [
                 'order_number' => $orderNum,
-                'total_amount' => $pricing['total_amount'],
-                'payment_method' => PAYMENT_METHOD_COD,
+                'total_amount' => $totalAmount,
+                'payment_method' => $paymentMethod,
                 'receipt_email_sent' => $receiptEmailSent
             ];
 
             header("Location: success.php", true, 303);
             exit;
 
-        } catch (PaymentGatewayException $e) {
-            logAppError('PayMongo checkout could not start', $e);
-            $error = "We couldn't start the online payment right now, so no order was placed. Please try again or choose Cash on Delivery.";
-            http_response_code(502);
         } catch (Exception $e) {
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
+            deleteStoredUpload($paymentReceipt);
             $error = 'Your order was not placed. ' . safeErrorMessage($e, 'Order placement failed');
             http_response_code($e instanceof UserFacingException ? $e->getHttpStatus() : 500);
         }
     }
 }
 
-$selectedPayment = in_array($old['payment_method'] ?? '', $allowedPaymentMethods, true) ? $old['payment_method'] : PAYMENT_METHOD_COD;
+$selectedPayment = in_array($old['payment_method'] ?? '', $allowedPaymentMethods, true) ? $old['payment_method'] : 'Cash on Delivery (COD)';
 
 $checkoutToken = generateFormToken('checkout');
 
@@ -325,7 +395,7 @@ if (file_exists('includes/header.php')) {
         </div>
     <?php endif; ?>
 
-    <form method="POST" action="checkout.php" id="checkoutForm">
+    <form method="POST" action="checkout.php" id="checkoutForm" enctype="multipart/form-data">
         <?= csrfField() ?>
         <input type="hidden" name="form_token" value="<?= htmlspecialchars($checkoutToken) ?>">
         <div class="two-col">
@@ -357,7 +427,7 @@ if (file_exists('includes/header.php')) {
 
                     <div style="display: flex; flex-direction: column; gap: .75rem;">
                         <label class="smiski-subcard pay-option">
-                            <input type="radio" name="payment_method" value="<?= htmlspecialchars(PAYMENT_METHOD_COD) ?>" required <?= $selectedPayment === PAYMENT_METHOD_COD ? 'checked' : '' ?>>
+                            <input type="radio" name="payment_method" value="Cash on Delivery (COD)" required <?= $selectedPayment === 'Cash on Delivery (COD)' ? 'checked' : '' ?>>
                             <span class="po-icon"><i class="fa-solid fa-money-bill-wave"></i></span>
                             <span>
                                 <b>Cash on Delivery (COD)</b>
@@ -365,41 +435,82 @@ if (file_exists('includes/header.php')) {
                             </span>
                         </label>
 
-                        <?php if ($onlinePaymentAvailable): ?>
-                            <?php
-                            $onlineMethodNames = ['card' => 'card', 'gcash' => 'GCash', 'paymaya' => 'Maya', 'grab_pay' => 'GrabPay', 'qrph' => 'QR Ph', 'shopee_pay' => 'ShopeePay', 'billease' => 'BillEase'];
-                            $onlineMethodList = array_values(array_filter(array_map(function ($type) use ($onlineMethodNames) {
-                                return $onlineMethodNames[$type] ?? null;
-                            }, paymongoConfig()['payment_method_types'])));
-                            usort($onlineMethodList, function ($a, $b) { return ($a === 'card') <=> ($b === 'card'); });
-                            $onlineMethodText = count($onlineMethodList) > 1
-                                ? implode(', ', array_slice($onlineMethodList, 0, -1)) . ' or ' . end($onlineMethodList)
-                                : ($onlineMethodList[0] ?? 'online');
-                            ?>
-                            <label class="smiski-subcard pay-option">
-                                <input type="radio" name="payment_method" value="<?= htmlspecialchars(PAYMENT_METHOD_ONLINE) ?>" <?= $selectedPayment === PAYMENT_METHOD_ONLINE ? 'checked' : '' ?>>
-                                <span class="po-icon"><i class="fa-solid fa-shield-halved"></i></span>
-                                <span>
-                                    <b>Pay online</b>
-                                    <small>Pay with <?= htmlspecialchars($onlineMethodText) ?> through PayMongo's secure checkout</small>
-                                </span>
-                            </label>
-                        <?php endif; ?>
+                        <label class="smiski-subcard pay-option">
+                            <input type="radio" name="payment_method" value="E-Wallet / GCash" <?= $selectedPayment === 'E-Wallet / GCash' ? 'checked' : '' ?>>
+                            <span class="po-icon"><i class="fa-solid fa-mobile-screen-button"></i></span>
+                            <span>
+                                <b>E-Wallet / GCash / Maya</b>
+                                <small>Pay with your wallet, then upload the receipt screenshot</small>
+                            </span>
+                        </label>
+
+                        <label class="smiski-subcard pay-option">
+                            <input type="radio" name="payment_method" value="Credit / Debit Card" <?= $selectedPayment === 'Credit / Debit Card' ? 'checked' : '' ?>>
+                            <span class="po-icon"><i class="fa-solid fa-credit-card"></i></span>
+                            <span>
+                                <b>Credit / Debit Card</b>
+                                <small>Pay securely with Visa or Mastercard</small>
+                            </span>
+                        </label>
                     </div>
                     <?= fieldError($errors, 'payment_method') ?>
 
-                    <?php if ($onlinePaymentAvailable): ?>
-                        <div id="onlinePaymentSection" class="pay-panel" style="display: none;">
-                            <p class="muted" style="font-size:.88rem; margin: 0;">
-                                <i class="fa-solid fa-lock" style="color: var(--glow-deep);"></i>
-                                After you continue, you'll pay on PayMongo's secure page. Card details are entered there, never on this site.
-                                Your order is placed only after the payment succeeds. If you cancel or the payment fails, no order is placed.
-                            </p>
-                            <?php if (!paymongoIsLive()): ?>
-                                <small class="field-hint"><i class="fa-solid fa-flask"></i> Test mode: no real money is charged.</small>
-                            <?php endif; ?>
+                    <div id="gcashUploadSection" class="pay-panel" style="display: none;">
+                        <div class="gcash-card">
+                            <i class="fa-solid fa-mobile-screen-button"></i>
+                            <div>
+                                <small>Send your GCash payment to</small>
+                                <span class="gc-num">0917-123-4567</span>
+                                <small>Official Store Account</small>
+                            </div>
                         </div>
-                    <?php endif; ?>
+                        <p class="muted" style="font-size:.88rem; margin-bottom: .9rem;">
+                            After paying, attach a screenshot of your transaction receipt so our admin can verify it.
+                        </p>
+                        <span class="label">Upload GCash receipt screenshot <span style="color: var(--bad-fg);">*</span></span>
+                        <label class="dropzone" id="receiptDropzone" for="payment_receipt_input">
+                            <i class="fa-solid fa-cloud-arrow-up dz-icon"></i>
+                            <span class="dz-title" id="dzTitle">Drop your screenshot here, or click to browse</span>
+                            <span class="dz-hint">PNG, JPG, WebP or HEIC, under 5 MB</span>
+                            <img class="dz-preview" id="dzPreview" alt="Receipt preview">
+                            <input type="file" name="payment_receipt" id="payment_receipt_input" data-required-when-shown accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,image/bmp,image/tiff,.heic,.heif" data-max-size="5242880" data-error-target="#receiptDropzone" class="<?= trim(invalidClass($errors, 'payment_receipt')) ?>"<?= invalidAttr($errors, 'payment_receipt') ?>>
+                        </label>
+                        <?= fieldError($errors, 'payment_receipt') ?>
+                    </div>
+
+                    <div id="cardPaymentSection" class="pay-panel" style="display: none;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: .9rem;">
+                            <b><i class="fa-solid fa-credit-card" style="color: var(--glow-deep);"></i> Card details</b>
+                            <span class="faint" style="display:flex; gap:.4rem; font-size:1.4rem;">
+                                <i class="fa-brands fa-cc-visa"></i>
+                                <i class="fa-brands fa-cc-mastercard"></i>
+                                <i class="fa-brands fa-cc-jcb"></i>
+                            </span>
+                        </div>
+
+                        <div class="field">
+                            <label for="card_name_input">Cardholder name</label>
+                            <input type="text" id="card_name_input" name="card_name" data-required-when-shown minlength="2" maxlength="100" autocomplete="cc-name" placeholder="e.g. Juan Dela Cruz" value="<?= oldValue($old, 'card_name') ?>" class="input<?= invalidClass($errors, 'card_name') ?>"<?= invalidAttr($errors, 'card_name') ?>>
+                            <?= fieldError($errors, 'card_name') ?>
+                        </div>
+                        <div class="field">
+                            <label for="card_number_input">Card number</label>
+                            <input type="text" name="card_number" id="card_number_input" data-required-when-shown maxlength="19" pattern="(?:[0-9] ?){12,18}[0-9]" data-msg-pattern="Please enter a valid card number (13 to 19 digits)." placeholder="4532 •••• •••• 8901" class="input<?= invalidClass($errors, 'card_number') ?>"<?= invalidAttr($errors, 'card_number') ?> style="letter-spacing:1px;" inputmode="numeric" autocomplete="cc-number">
+                            <?= fieldError($errors, 'card_number') ?>
+                        </div>
+                        <div class="field-row">
+                            <div class="field" style="margin-bottom:0;">
+                                <label for="card_expiry_input">Expiry date</label>
+                                <input type="text" name="card_expiry" id="card_expiry_input" data-required-when-shown maxlength="5" pattern="(0[1-9]|1[0-2])/[0-9]{2}" data-msg-pattern="Please enter a valid expiry date in MM/YY format." placeholder="MM/YY" class="input<?= invalidClass($errors, 'card_expiry') ?>"<?= invalidAttr($errors, 'card_expiry') ?> inputmode="numeric" autocomplete="cc-exp">
+                                <?= fieldError($errors, 'card_expiry') ?>
+                            </div>
+                            <div class="field" style="margin-bottom:0;">
+                                <label for="card_cvv_input">CVV / CVC</label>
+                                <input type="password" id="card_cvv_input" name="card_cvv" data-required-when-shown inputmode="numeric" maxlength="4" pattern="[0-9]{3,4}" data-msg-pattern="Please enter the 3- or 4-digit security code (CVV)." placeholder="123" class="input<?= invalidClass($errors, 'card_cvv') ?>"<?= invalidAttr($errors, 'card_cvv') ?> autocomplete="cc-csc">
+                                <?= fieldError($errors, 'card_cvv') ?>
+                            </div>
+                        </div>
+                    </div>
                 </section>
 
                 <section class="card">
@@ -517,7 +628,7 @@ if (file_exists('includes/header.php')) {
                     </div>
 
                     <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top: 1.25rem;">
-                        <i class="fa-solid fa-bag-shopping"></i> <span id="placeOrderLabel">Confirm order / Place order</span>
+                        <i class="fa-solid fa-bag-shopping"></i> Confirm order / Place order
                     </button>
                     <a href="cart.php" class="btn btn-ghost btn-block" style="margin-top:.5rem;">
                         <i class="fa-solid fa-arrow-left"></i> Back to cart
@@ -579,21 +690,59 @@ document.querySelectorAll('input[name="discount_id"]').forEach(radio => {
 });
 
 function togglePaymentSections() {
-    const online = document.getElementById('onlinePaymentSection');
-    const submitLabel = document.getElementById('placeOrderLabel');
-    let onlineChosen = false;
-    document.querySelectorAll('input[name="payment_method"]').forEach(radio => {
+    const paymentRadios = document.querySelectorAll('input[name="payment_method"]');
+    const gcashSection = document.getElementById('gcashUploadSection');
+    const cardSection = document.getElementById('cardPaymentSection');
+
+    paymentRadios.forEach(radio => {
         const parentLabel = radio.closest('.smiski-subcard');
-        parentLabel.classList.toggle('active-payment', radio.checked);
-        if (radio.checked && radio.value === <?= json_encode(PAYMENT_METHOD_ONLINE) ?>) onlineChosen = true;
+        
+        if (radio.checked) {
+            parentLabel.classList.add('active-payment');
+            const val = radio.value.toLowerCase();
+
+            if (val.includes('gcash') || val.includes('wallet')) {
+                gcashSection.style.display = 'block';
+                cardSection.style.display = 'none';
+            } else if (val.includes('card') || val.includes('credit')) {
+                gcashSection.style.display = 'none';
+                cardSection.style.display = 'block';
+            } else {
+                gcashSection.style.display = 'none';
+                cardSection.style.display = 'none';
+            }
+            gcashSection.querySelectorAll('[data-required-when-shown]').forEach(el => { el.required = gcashSection.style.display === 'block'; });
+            cardSection.querySelectorAll('[data-required-when-shown]').forEach(el => { el.required = cardSection.style.display === 'block'; });
+        } else {
+            parentLabel.classList.remove('active-payment');
+        }
     });
-    if (online) online.style.display = onlineChosen ? 'block' : 'none';
-    if (submitLabel) submitLabel.textContent = onlineChosen ? 'Continue to secure payment' : 'Confirm order / Place order';
 }
 
 document.querySelectorAll('input[name="payment_method"]').forEach(radio => {
     radio.addEventListener('change', togglePaymentSections);
 });
+
+const cardNumInput = document.getElementById('card_number_input');
+if (cardNumInput) {
+    cardNumInput.addEventListener('input', function (e) {
+        let val = e.target.value.replace(/\D/g, '');
+        val = val.substring(0, 16);
+        e.target.value = val.replace(/(.{4})/g, '$1 ').trim();
+    });
+}
+
+const cardExpInput = document.getElementById('card_expiry_input');
+if (cardExpInput) {
+    cardExpInput.addEventListener('input', function (e) {
+        let val = e.target.value.replace(/\D/g, '');
+        if (val.length >= 2) {
+            e.target.value = val.substring(0, 2) + '/' + val.substring(2, 4);
+        } else {
+            e.target.value = val;
+        }
+    });
+}
 
 document.addEventListener('DOMContentLoaded', () => {
     togglePaymentSections();
@@ -601,6 +750,38 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 
+<script>
+(function () {
+    const input = document.getElementById('payment_receipt_input');
+    const zone = document.getElementById('receiptDropzone');
+    const title = document.getElementById('dzTitle');
+    const preview = document.getElementById('dzPreview');
+    if (!input || !zone) return;
+
+    function render() {
+        const f = input.files && input.files[0];
+        if (!f) {
+            zone.classList.remove('has-file');
+            title.textContent = 'Drop your screenshot here, or click to browse';
+            preview.removeAttribute('src');
+            return;
+        }
+        zone.classList.add('has-file');
+        title.textContent = f.name;
+        if (f.type && f.type.indexOf('image/') === 0 && /^image\/(png|jpe?g|webp|gif|avif|bmp)$/.test(f.type)) {
+            const r = new FileReader();
+            r.onload = e => { preview.src = e.target.result; };
+            r.readAsDataURL(f);
+        } else {
+            preview.removeAttribute('src');
+            preview.style.display = 'none';
+        }
+    }
+    input.addEventListener('change', function () { preview.style.display = ''; render(); });
+    ['dragenter', 'dragover'].forEach(ev => zone.addEventListener(ev, () => zone.classList.add('is-over')));
+    ['dragleave', 'drop'].forEach(ev => zone.addEventListener(ev, () => zone.classList.remove('is-over')));
+})();
+</script>
 
 <script src="../assets/js/ph-address.js"></script>
 <?php 

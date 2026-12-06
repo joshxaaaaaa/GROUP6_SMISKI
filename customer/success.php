@@ -37,7 +37,6 @@ unset($_SESSION['latest_order']);
 
         <?php if ($orderInfo): ?>
             <?php $receiptEmailSent = !empty($orderInfo['receipt_email_sent']); ?>
-            <?php if (array_key_exists('receipt_email_sent', $orderInfo) && $orderInfo['receipt_email_sent'] !== null): ?>
             <div class="alert <?= $receiptEmailSent ? 'alert-success' : 'alert-warning' ?>" role="<?= $receiptEmailSent ? 'status' : 'alert' ?>" style="margin-top: 1rem; text-align: left;">
                 <i class="fa-solid <?= $receiptEmailSent ? 'fa-circle-check' : 'fa-circle-exclamation' ?>" aria-hidden="true"></i>
                 <span>
@@ -46,7 +45,6 @@ unset($_SESSION['latest_order']);
                         : 'We could not email your receipt. You can still download it below or from your order history.' ?>
                 </span>
             </div>
-            <?php endif; ?>
             <div class="receipt">
                 <div class="row">
                     <span>Order number</span>
@@ -59,8 +57,7 @@ unset($_SESSION['latest_order']);
                 <div class="row total">
                     <?php
                     $pMethod = strtolower($orderInfo['payment_method'] ?? '');
-                    $isOnlinePaid = ($orderInfo['payment_provider'] ?? '') === 'paymongo';
-                    $isGcash = !$isOnlinePaid && (strpos($pMethod, 'gcash') !== false || strpos($pMethod, 'wallet') !== false);
+                    $isGcash = strpos($pMethod, 'gcash') !== false || strpos($pMethod, 'wallet') !== false;
                     $isCod = strpos($pMethod, 'cod') !== false;
                     ?>
                     <span><?= $isGcash ? 'Amount (Pending Verification)' : ($isCod ? 'Amount Due on Delivery' : 'Total Amount Paid') ?></span>
