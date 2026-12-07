@@ -1,4 +1,3 @@
-/* SMIS chat widget. Talks only to customer/smis_api.php; replies are rendered as plain text. */
 (function () {
     'use strict';
 
@@ -27,8 +26,6 @@
         : "Hi! I'm SMIS, your Smiski shopping buddy. Ask me about products, prices, shipping, or payment. Log in if you want me to check your orders.";
 
     document.body.classList.add('has-smis');
-
-    /* ---------- rendering (text only, never innerHTML with server or model text) ---------- */
 
     function appendInline(parent, text) {
         var pieces = String(text).split(/\*\*(.+?)\*\*/g);
@@ -186,8 +183,6 @@
         return div;
     }
 
-    /* ---------- server ---------- */
-
     function request(method, params) {
         var opts = {
             method: method,
@@ -202,7 +197,6 @@
             body.append('csrf_token', window.CSRF_TOKEN || '');
             opts.body = body;
         }
-        // Give up after 45 seconds so the chat never waits forever (the server stops at about 25).
         var timer = null;
         var timedOut = false;
         if (typeof AbortController === 'function') {
@@ -214,7 +208,6 @@
         return fetch(url, opts).then(function (res) {
             return res.json().catch(function () { return null; }).then(function (data) {
                 clearTimeout(timer);
-                // A non-JSON reply (e.g. a server error page) is treated as a failed request.
                 if (!data || typeof data !== 'object') data = { success: false };
                 if (!res.ok && data.success === undefined) data.success = false;
                 if (data.success === undefined) data.success = false;
@@ -282,15 +275,13 @@
                 try {
                     addCards(data.reply.cards);
                     addLinks(data.reply.links);
-                } catch (e) { /* a bad card never breaks the chat */ }
+                } catch (e) {}
             } else if (!handleSpecial(data)) {
                 addError(data.message || 'SMIS did not answer. Please try again.', text);
             }
             input.focus();
         });
     }
-
-    /* ---------- open / close ---------- */
 
     function open(focus) {
         panel.hidden = false;
@@ -330,8 +321,6 @@
         });
     });
 
-    /* ---------- composer ---------- */
-
     function autoGrow() {
         input.style.height = 'auto';
         input.style.height = Math.min(input.scrollHeight, 120) + 'px';
@@ -361,8 +350,6 @@
         var chip = e.target.closest('[data-ask]');
         if (chip) send(chip.getAttribute('data-ask'));
     });
-
-    /* ---------- talk to a person ---------- */
 
     document.getElementById('smisPerson').addEventListener('click', function () {
         if (!signedIn) {
@@ -398,7 +385,6 @@
         });
     });
 
-    /* Keep the chat open while browsing between pages in the same tab. */
     try {
         if (sessionStorage.getItem(STORE_KEY) === '1') open(false);
     } catch (e) {}

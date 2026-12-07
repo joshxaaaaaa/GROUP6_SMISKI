@@ -1,31 +1,18 @@
 <?php
-/**
- * SMIS: the Project Smiski shopping assistant, powered by Google Gemini.
- *
- * The browser only talks to customer/smis_api.php. This file builds the conversation, lets Gemini
- * call a small set of read-only "tools" that query the store database, and stores the chat.
- *
- * Safety rules enforced in PHP (not left to the model):
- *  - tools are read-only; nothing here can place, change or cancel orders or apply discounts;
- *  - order tools always filter by the signed-in customer's id from the session, never an id from the model;
- *  - only the data a tool needs is sent to Google (no email, phone or street address);
- *  - replies are shown as plain text by the widget, and product cards are built from our own data.
- */
-
 require_once __DIR__ . '/gemini.php';
 
 const SMIS_NAME = 'SMIS';
 const SMIS_MAX_MESSAGE_LENGTH = 500;
 const SMIS_MAX_NOTE_LENGTH = 500;
-const SMIS_HISTORY_MESSAGES = 20;        // earlier messages sent to Gemini as memory (10 exchanges)
-const SMIS_MAX_TOOL_ROUNDS = 4;          // tool calls allowed before SMIS must answer
+const SMIS_HISTORY_MESSAGES = 20;
+const SMIS_MAX_TOOL_ROUNDS = 4;
 const SMIS_MAX_REPLY_LENGTH = 2000;
 const SMIS_MAX_CARDS = 4;
-const SMIS_REPLY_DEADLINE_SECONDS = 25;  // whole reply, all tool rounds included (stays under common 30 s host limits)
+const SMIS_REPLY_DEADLINE_SECONDS = 25;
 const SMIS_RATE_WINDOW_MINUTES = 10;
-const SMIS_RATE_MAX_PER_WINDOW = 15;     // per customer (or per IP for guests)
+const SMIS_RATE_MAX_PER_WINDOW = 15;
 const SMIS_RATE_MAX_PER_DAY = 100;
-const SMIS_GLOBAL_DAILY_LIMIT = 2000;    // all visitors together; protects the API budget
+const SMIS_GLOBAL_DAILY_LIMIT = 2000;
 const SMIS_DEFAULT_RETENTION_DAYS = 90;
 
 const SMIS_MSG_UNAVAILABLE = 'SMIS is taking a break right now. Please try again in a little while, or use Contact Us to reach our team.';
@@ -49,7 +36,6 @@ function smisSchemaReady(): bool {
     return $ready;
 }
 
-/** SMIS is on when a Gemini key is configured, the tables exist and an admin has not switched it off. */
 function smisEnabled(): bool {
     if (!geminiEnabled() || !smisSchemaReady()) {
         return false;
@@ -61,7 +47,6 @@ function smisEnabled(): bool {
     }
 }
 
-/** Customers and guests see SMIS; admins browsing the store do not. */
 function smisAvailableHere(): bool {
     return !isAdminLoggedIn() && smisEnabled();
 }
@@ -77,10 +62,6 @@ function smisGuestKey(): string {
     return hash('sha256', $_SESSION['smis_guest_token']);
 }
 
-/**
- * The visitor's current conversation. A conversation belongs to one customer (or one guest session);
- * logging in or out starts a new one, so chats are never shared between people.
- */
 function smisLoadConversation(PDO $db, bool $create): ?array {
     $userId = smisCurrentUserId();
     $id = (int)($_SESSION['smis_conversation_id'] ?? 0);
@@ -108,20 +89,18 @@ function smisLoadConversation(PDO $db, bool $create): ?array {
     return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 
-/** Messages shown in the chat window (oldest first). */
 function smisTranscript(PDO $db, int $conversationId, int $limit = 40): array {
     $stmt = $db->prepare('SELECT id, role, content, is_error, created_at FROM smis_messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ' . (int)$limit);
     $stmt->execute([$conversationId]);
     return array_reverse($stmt->fetchAll(PDO::FETCH_ASSOC));
 }
 
-/** Earlier successful exchanges, as Gemini "contents". Failed attempts are left out. */
 function smisModelHistory(PDO $db, int $conversationId, int $beforeId): array {
     $stmt = $db->prepare('SELECT role, content FROM smis_messages WHERE conversation_id = ? AND id < ? AND is_error = 0 ORDER BY id DESC LIMIT ' . SMIS_HISTORY_MESSAGES);
     $stmt->execute([$conversationId, $beforeId]);
     $rows = array_reverse($stmt->fetchAll(PDO::FETCH_ASSOC));
     while ($rows && $rows[0]['role'] !== 'user') {
-        array_shift($rows); // history must start with a user turn
+        array_shift($rows);
     }
     $contents = [];
     foreach ($rows as $row) {
@@ -130,7 +109,6 @@ function smisModelHistory(PDO $db, int $conversationId, int $beforeId): array {
     return $contents;
 }
 
-/** Returns an error message when the visitor (or the whole store) has sent too many messages, else null. */
 function smisRateLimitError(PDO $db, ?int $userId): ?string {
     $who = $userId !== null ? 'c.user_id = ?' : 'm.ip_address = ? AND c.user_id IS NULL';
     $param = $userId !== null ? $userId : clientIp();
@@ -158,7 +136,6 @@ function smisRetentionDays(): int {
     return max(1, min(3650, $days ?: SMIS_DEFAULT_RETENTION_DAYS));
 }
 
-/** Deletes conversations older than the retention period. Returns the number deleted. */
 function smisPurgeExpired(PDO $db): int {
     $stmt = $db->prepare('DELETE FROM smis_conversations WHERE COALESCE(last_message_at, started_at) < DATE_SUB(NOW(), INTERVAL ? DAY)');
     $stmt->execute([smisRetentionDays()]);
@@ -181,10 +158,6 @@ function smisSaveMessage(PDO $db, int $conversationId, string $role, string $con
     $db->prepare('UPDATE smis_conversations SET last_message_at = NOW(), message_count = message_count + 1 WHERE id = ?')->execute([$conversationId]);
     return $id;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * System instruction and tools
- * --------------------------------------------------------------------------------------------- */
 
 function smisSystemInstruction(bool $signedIn): string {
     $today = date('l, F j, Y');
@@ -283,10 +256,6 @@ function smisToolDeclarations(bool $signedIn): array {
     return $tools;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Tool implementations (read-only)
- * --------------------------------------------------------------------------------------------- */
-
 function smisPeso($amount): string {
     return '₱' . number_format((float)$amount, 2);
 }
@@ -303,7 +272,6 @@ function smisSafeImagePath($path): ?string {
     return ($path !== '' && strpos($path, '..') === false && preg_match('#^[A-Za-z0-9_\-./ ]{1,255}$#', $path)) ? $path : null;
 }
 
-/** Card shown under the reply. Built from our database, never from model text. */
 function smisProductCard(array $p): array {
     $stock = (int)$p['stock_quantity'];
     return [
@@ -563,7 +531,6 @@ function smisToolOrderDetails(PDO $db, int $userId, array $args): array {
     if (!preg_match('/^[A-Z0-9\-]{3,50}$/', $number)) {
         return [['error' => 'That does not look like an order number. Order numbers look like ORD-20261204-0123.'], null];
     }
-    // customer_id comes from the session: a customer can only ever see their own orders.
     $stmt = $db->prepare('SELECT * FROM orders WHERE order_number = ? AND customer_id = ?');
     $stmt->execute([$number, $userId]);
     $o = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -588,10 +555,6 @@ function smisToolOrderDetails(PDO $db, int $userId, array $args): array {
     return [['order' => $detail], null];
 }
 
-/**
- * Runs one tool call. Returns [array $result, ?array $productCards]; $productCards is null when the tool
- * shows no products.
- */
 function smisRunTool(PDO $db, string $name, array $args, ?int $userId): array {
     try {
         switch ($name) {
@@ -617,16 +580,6 @@ function smisRunTool(PDO $db, string $name, array $args, ?int $userId): array {
     }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Conversation
- * --------------------------------------------------------------------------------------------- */
-
-/**
- * Asks Gemini for SMIS's reply, running tool calls in between.
- *
- * @return array{text: string, cards: array, links: array, tools: string[], prompt_tokens: int, output_tokens: int}
- * @throws GeminiException
- */
 function smisGenerateReply(PDO $db, array $history, string $message, ?int $userId): array {
     $contents = $history;
     $contents[] = ['role' => 'user', 'parts' => [['text' => $message]]];
@@ -642,7 +595,6 @@ function smisGenerateReply(PDO $db, array $history, string $message, ?int $userI
     $deadline = microtime(true) + SMIS_REPLY_DEADLINE_SECONDS;
 
     for ($round = 0; $round <= SMIS_MAX_TOOL_ROUNDS; $round++) {
-        // Never let one question run longer than the deadline: near the end, ask for a plain answer.
         $remaining = (int)floor($deadline - microtime(true));
         if ($remaining < 4) {
             if ($round === 0) {
@@ -655,7 +607,6 @@ function smisGenerateReply(PDO $db, array $history, string $message, ?int $userI
         try {
             $response = geminiGenerateContent($contents, $system, $declarations, $mode, $remaining);
         } catch (GeminiException $e) {
-            // Google sometimes answers "high demand" (503) or a passing 500: wait a moment and retry once.
             $retryLeft = (int)floor($deadline - microtime(true)) - 1;
             if (!in_array($e->httpStatus, [500, 502, 503, 504], true) || !empty($retried) || $retryLeft < 6) {
                 throw $e;
@@ -677,7 +628,6 @@ function smisGenerateReply(PDO $db, array $history, string $message, ?int $userI
         $calls = array_values(array_filter($parts, function ($p) { return isset($p['functionCall']['name']); }));
 
         if ($calls) {
-            // Send the model's turn back unchanged: it can carry thought signatures Gemini requires.
             $modelTurn = $candidate['content'];
             $modelTurn['role'] = 'model';
             $contents[] = $modelTurn;
@@ -752,10 +702,6 @@ function smisGenerateReply(PDO $db, array $history, string $message, ?int $userI
     ];
 }
 
-/**
- * Hands the chat to the store team as a support message (signed-in customers only).
- * Returns the contact_messages id.
- */
 function smisHandOff(PDO $db, array $conversation, int $userId, string $note): int {
     $stmt = $db->prepare('SELECT full_name, email FROM users WHERE id = ?');
     $stmt->execute([$userId]);
@@ -777,7 +723,7 @@ function smisHandOff(PDO $db, array $conversation, int $userId, string $note): i
     $head = ($note !== '' ? "Customer's note: " . $note . "\n\n" : '') . "Recent SMIS chat:\n";
     $room = 2000 - mb_strlen($head);
     if (mb_strlen($transcript) > $room) {
-        $transcript = '…' . mb_substr($transcript, -($room - 1)); // keep the most recent part
+        $transcript = '…' . mb_substr($transcript, -($room - 1));
     }
     $message = $head . ($transcript !== '' ? $transcript : '(no messages yet)');
 

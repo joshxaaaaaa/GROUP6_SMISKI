@@ -50,12 +50,7 @@ function validateProductInput(PDO $db, Validator $v, $productId = null) {
     return [$values, $v->errors(), $image];
 }
 
-/**
- * Category actions from the Categories window. Always ends with a redirect back to the inventory page,
- * reopening the Categories window (and the form that failed, with its value) when something needs fixing.
- */
 function handleCategoryAction(PDO $db, Validator $v, string $action) {
-    // The result is shown inside the Categories window, which reopens after the redirect.
     $back = function (string $type, string $text, array $state = []) {
         $_SESSION['category_form'] = $state + ['open' => true, 'type' => $type, 'message' => $text];
         redirectTo('inventory.php');

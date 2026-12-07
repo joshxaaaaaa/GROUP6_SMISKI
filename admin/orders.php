@@ -236,7 +236,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $db->rollBack();
                     $error = 'This order no longer exists.';
                 } elseif ($prevStatus === 'delivered') {
-                    // Delivered orders are completed sales: keep them for sales reports, receipts and the customer's history.
                     $db->rollBack();
                     $error = 'Delivered orders cannot be deleted. They are kept as a record of completed sales.';
                 } else {

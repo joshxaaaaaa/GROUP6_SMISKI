@@ -4,8 +4,6 @@ ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/policy_consent.php';
-// Load the mailer before any account is created, so a load failure cannot leave
-// behind a committed account that never received a verification code.
 require_once __DIR__ . '/../config/email_verification.php';
 require_once __DIR__ . '/../config/ph_address.php';
 

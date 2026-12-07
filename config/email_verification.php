@@ -155,11 +155,11 @@ function sendVerificationOTP(
         $mail->isHTML(true);
         $mail->Subject = 'Verify Your Project Smiski Account';
         $mail->addEmbeddedImage(
-            __DIR__ . '/../assets/ecommerce-logo.png',
+            __DIR__ . '/../assets/ecommerce-logo.jpg',
             'project-smiski-logo',
-            'ecommerce-logo.png',
+            'ecommerce-logo.jpg',
             'base64',
-            'image/png'
+            'image/jpeg'
         );
 
         $safeName = htmlspecialchars($customerName, ENT_QUOTES, 'UTF-8');
@@ -188,7 +188,14 @@ function sendVerificationOTP(
             $db->rollBack();
         }
 
-        error_log('Email verification delivery failed (' . get_class($e) . ').');
+        $diagnostic = preg_replace('/\s+/', ' ', $e->getMessage()) ?? '';
+        $diagnostic = substr($diagnostic, 0, 500);
+        $diagnostic = preg_replace(
+            '/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i',
+            '[email]',
+            $diagnostic
+        ) ?? '';
+        error_log('Email verification delivery failed (' . get_class($e) . '): ' . $diagnostic);
         return ['status' => 'failed'];
     }
 }

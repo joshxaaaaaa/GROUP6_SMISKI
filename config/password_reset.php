@@ -133,11 +133,11 @@ function sendPasswordResetOTP(
         $mail->isHTML(true);
         $mail->Subject = 'Reset Your Project Smiski Password';
         $mail->addEmbeddedImage(
-            __DIR__ . '/../assets/ecommerce-logo.png',
+            __DIR__ . '/../assets/ecommerce-logo.jpg',
             'project-smiski-logo',
-            'ecommerce-logo.png',
+            'ecommerce-logo.jpg',
             'base64',
-            'image/png'
+            'image/jpeg'
         );
 
         $safeName = htmlspecialchars($customerName, ENT_QUOTES, 'UTF-8');

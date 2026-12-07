@@ -1,22 +1,11 @@
 <?php
-/**
- * Philippine address (Region → Province → City/Municipality → Barangay) support.
- *
- * Location lists come from the PSGC static API at https://psgc.gitlab.io/api/.
- * The browser loads them directly (assets/js/ph-address.js); the server re-checks
- * every submitted code and name against the same API before saving.
- */
-
 const PSGC_API_BASE = 'https://psgc.gitlab.io/api/';
-const PSGC_CACHE_TTL = 604800; // 7 days
+const PSGC_CACHE_TTL = 604800;
 const PH_ADDRESS_NO_PROVINCE = 'none';
 const PH_ADDRESS_LEVELS = ['region', 'province', 'city', 'barangay'];
 
 const MSG_PH_LOCATION_UNAVAILABLE = "We couldn't verify your location right now. Please try again in a moment.";
 
-/**
- * Empty structured address, keyed by the form field names.
- */
 function phAddressBlank(): array {
     return [
         'street_address' => '',
@@ -27,9 +16,6 @@ function phAddressBlank(): array {
     ];
 }
 
-/**
- * Structured address from a users row (or an orders row when $prefix is 'delivery_').
- */
 function phAddressFromRow(?array $row, string $prefix = ''): array {
     $address = phAddressBlank();
     if (!$row) {
@@ -43,16 +29,10 @@ function phAddressFromRow(?array $row, string $prefix = ''): array {
     return $address;
 }
 
-/**
- * True when the row has a complete structured location (as opposed to a legacy free-text address).
- */
 function phAddressIsStructured(array $address): bool {
     return $address['region_code'] !== '' && $address['city_code'] !== '' && $address['barangay_code'] !== '';
 }
 
-/**
- * Full one-line address: street, barangay, city/municipality, province, region.
- */
 function composePhAddress(array $address): string {
     $parts = [];
     foreach (['street_address', 'barangay_name', 'city_name', 'province_name', 'region_name'] as $key) {
@@ -64,9 +44,6 @@ function composePhAddress(array $address): string {
     return implode(', ', $parts);
 }
 
-/**
- * Column => value pairs for UPDATE/INSERT. $prefix '' targets users, 'delivery_' targets orders.
- */
 function phAddressColumns(array $address, string $prefix = ''): array {
     $columns = [
         ($prefix === '' ? 'street_address' : $prefix . 'street') => $address['street_address'],
@@ -79,9 +56,6 @@ function phAddressColumns(array $address, string $prefix = ''): array {
     return $columns;
 }
 
-/**
- * Fetch a PSGC list (JSON array), cached on disk. Throws RuntimeException when unavailable.
- */
 function psgcFetchList(string $path): array {
     static $memo = [];
     if (isset($memo[$path])) {
@@ -155,12 +129,6 @@ function psgcNameMatches(array $row, string $submittedName): bool {
     return $submittedName !== '' && $normalize($row['name'] ?? '') === $normalize($submittedName);
 }
 
-/**
- * Validate the street field and the four PSGC selections in $input.
- * Errors are added to $v under the form field names (street_address, region_code, ...).
- * Returns the address: canonical PSGC names when valid, the submitted values otherwise
- * (so the form can be re-rendered). 'full' holds the composed one-line address.
- */
 function validatePhAddress(Validator $v, array $input): array {
     $street = $v->text('street_address', [
         'required' => true,
@@ -212,7 +180,6 @@ function validatePhAddress(Validator $v, array $input): array {
         $provinces = psgcFetchList('regions/' . $regionCode . '/provinces.json');
         $cities = null;
         if (!$provinces) {
-            // NCR and other regions without provinces: cities hang directly off the region.
             if ($provinceCode !== '' && $provinceCode !== PH_ADDRESS_NO_PROVINCE) {
                 $invalid('province', 'province');
             } else {
@@ -223,7 +190,6 @@ function validatePhAddress(Validator $v, array $input): array {
         } elseif ($provinceCode === '') {
             $v->addError('province_code', 'Please select your province.');
         } elseif ($provinceCode === PH_ADDRESS_NO_PROVINCE) {
-            // Independent cities outside any province (e.g. City of Isabela, Cotabato City).
             $cities = array_values(array_filter(
                 psgcFetchList('regions/' . $regionCode . '/cities-municipalities.json'),
                 function ($row) { return is_array($row) && empty($row['provinceCode']); }
@@ -288,13 +254,6 @@ function validatePhAddress(Validator $v, array $input): array {
     return $address;
 }
 
-/**
- * Render the region/province/city/barangay selects plus the street field.
- *
- * Options:
- *   idPrefix  string  prefix for element ids (default 'addr_')
- *   legacy    string  old free-text address to show as a hint when no location is saved yet
- */
 function renderPhAddressFields(array $address, array $errors, array $opts = []): string {
     $address += phAddressBlank();
     $id = $opts['idPrefix'] ?? 'addr_';

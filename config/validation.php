@@ -476,10 +476,6 @@ function getFlash($type) {
     return $message;
 }
 
-/**
- * Signs out a customer whose account an admin has deactivated (or deleted) since they logged in.
- * Call before any output on customer pages and before placing an order.
- */
 function enforceActiveCustomerAccount() {
     if (!isset($_SESSION['user_id']) || ($_SESSION['user_role'] ?? 'customer') === 'admin') {
         return;

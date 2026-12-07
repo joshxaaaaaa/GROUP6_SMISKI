@@ -36,15 +36,15 @@ function renderOrderReceiptPdfHtml(array $order, array $items)
         );
     };
 
-    $logoPath = __DIR__ . '/../assets/ecommerce-logo.png';
+    $logoPath = __DIR__ . '/../assets/ecommerce-logo.jpg';
     if (!is_file($logoPath)) {
         throw new RuntimeException('PDF-compatible Project Smiski logo not found.');
     }
-
     $logoContents = file_get_contents($logoPath);
     if ($logoContents === false) {
         throw new RuntimeException('PDF-compatible Project Smiski logo could not be read.');
     }
+    $logoMarkup = '<img class="logo" src="data:image/jpeg;base64,' . base64_encode($logoContents) . '" alt="Project Smiski">';
 
     $fontFileUrl = function ($path) {
         $realPath = realpath($path);
@@ -53,6 +53,9 @@ function renderOrderReceiptPdfHtml(array $order, array $items)
         }
 
         $normalizedPath = str_replace('\\', '/', $realPath);
+        if (preg_match('/^[A-Za-z]:\//', $normalizedPath)) {
+            $normalizedPath = '/' . $normalizedPath;
+        }
 
         return 'file://' . $normalizedPath;
     };
@@ -119,7 +122,7 @@ function renderOrderReceiptPdfHtml(array $order, array $items)
     </head>
     <body>
         <div class="brand">
-            <img class="logo" src="data:image/jpeg;base64,' . base64_encode($logoContents) . '" alt="Project Smiski">
+            ' . $logoMarkup . '
             <div class="brand-name">Project Smiski</div>
         </div>
 

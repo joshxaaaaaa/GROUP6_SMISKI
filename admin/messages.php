@@ -42,7 +42,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $isGuest = $ticket['sender_type'] === 'guest';
                 $emailResult = null;
                 if ($isGuest) {
-                    // Guests can't log in to see My Messages, so the reply is emailed to them.
                     $emailResult = sendContactReplyEmail($ticket, $replyText);
                     if ($emailResult === 'sent') {
                         $db->prepare("UPDATE contact_messages SET reply_emailed_at = NOW() WHERE id = ?")->execute([$id]);

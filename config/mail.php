@@ -36,5 +36,8 @@ if (!is_numeric($config['port'])) {
     throw new RuntimeException('Invalid SMTP port configuration.');
 }
 $config['port'] = (int)$config['port'];
+if (is_string($config['password'])) {
+    $config['password'] = trim($config['password']);
+}
 
 return $config;

@@ -34,7 +34,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             abortRequest(400, MSG_INVALID_OPERATION, 'customers.php');
         }
         if ($newStatus === 'active' && $customer['email_verified_at'] === null) {
-            // Unverified accounts stay inactive until the customer confirms their email by OTP.
             setFlash('error', '"' . $customer['full_name'] . '" has not verified their email yet, so the account cannot be activated. It activates automatically once they verify.');
             redirectTo('customers.php');
         }
@@ -79,8 +78,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             http_response_code(422);
         } else {
             try {
-                // An unverified customer must stay inactive until they confirm their email via OTP;
-                // activating them here would lock them out of both verification and password-reset emails.
                 $addressColumns = phAddressColumns($phAddress);
                 $addressSet = implode(', ', array_map(function ($column) { return $column . ' = ?'; }, array_keys($addressColumns)));
                 $stmt = $db->prepare("UPDATE users SET full_name = ?, email = ?, phone = ?, address = ?, $addressSet, status = IF(email_verified_at IS NULL, 'inactive', ?) WHERE id = ? AND role = 'customer'");

@@ -79,6 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                     }
                     $_SESSION['user_profile_picture'] = $newPath;
+                    setFlash('success', 'Your profile picture has been updated successfully.');
                     if (isAjaxRequest()) {
                         jsonResponse(200, [
                             'success' => true,
@@ -86,7 +87,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'image_url' => '../' . $newPath,
                         ]);
                     }
-                    setFlash('success', 'Your profile picture has been updated successfully.');
                     header("Location: profile.php", true, 303);
                     exit;
                 } catch (Exception $e) {
@@ -363,7 +363,7 @@ require_once __DIR__ . '/includes/header.php';
                 <i class="fa-solid fa-upload" aria-hidden="true"></i>
                 <span><?= $profilePictureUrl ? 'Change Photo' : 'Upload Photo' ?></span>
             </button>
-            <p class="profile-picture-filename" id="profilePictureFilename" aria-live="polite">No new photo selected</p>
+            <p class="profile-picture-filename" id="profilePictureFilename" aria-live="polite"><?= $profilePictureUrl ? '' : 'No new photo selected' ?></p>
             <p class="profile-picture-requirements">JPEG, PNG, or WebP. Maximum 5 MB.</p>
             <div class="profile-picture-status" id="profilePictureStatus" role="status" aria-live="polite"><?= isset($errors['profile_picture']) ? htmlspecialchars($errors['profile_picture']) : '' ?></div>
 
@@ -500,7 +500,7 @@ function syncProfilePictureSaveState() {
 function resetProfilePictureSelection() {
     if (profilePictureInput) profilePictureInput.value = '';
     selectedProfilePictureIsValid = false;
-    if (profilePictureFilename) profilePictureFilename.textContent = 'No new photo selected';
+    if (profilePictureFilename) profilePictureFilename.textContent = currentProfilePictureUrl ? '' : 'No new photo selected';
     renderProfilePicturePreview(currentProfilePictureUrl);
     syncProfilePictureSaveState();
 }
@@ -519,17 +519,26 @@ function setProfilePictureProcessing(processing, operation) {
     syncProfilePictureSaveState();
 }
 
-function submitProfilePictureForm(form, expectedAction) {
-    return fetch(form.action, {
+function submitProfilePictureForm(form, expectedAction, formData) {
+    const requestUrl = new URL(form.getAttribute('action') || window.location.href, window.location.href);
+    requestUrl.searchParams.set('ajax', '1');
+
+    return fetch(requestUrl, {
         method: 'POST',
-        body: new FormData(form),
+        body: formData,
         credentials: 'same-origin',
         headers: {
             'Accept': 'application/json',
             'X-Requested-With': 'XMLHttpRequest'
         }
     }).then(function (response) {
-        return response.json().then(function (payload) {
+        return response.text().then(function (responseText) {
+            let payload;
+            try {
+                payload = JSON.parse(responseText);
+            } catch (error) {
+                throw new Error('The server returned an unexpected response. Please reload the page and try again.');
+            }
             if (!response.ok || !payload || payload.success !== true) {
                 throw new Error(payload && payload.message ? payload.message : 'The request could not be completed. Please try again.');
             }
@@ -600,7 +609,7 @@ if (profilePictureInput && profilePicturePreview && profilePictureSave) {
         const file = this.files && this.files[0];
         if (!file) {
             selectedProfilePictureIsValid = false;
-            if (profilePictureFilename) profilePictureFilename.textContent = 'No new photo selected';
+            if (profilePictureFilename) profilePictureFilename.textContent = currentProfilePictureUrl ? '' : 'No new photo selected';
             renderProfilePicturePreview(currentProfilePictureUrl);
             setProfilePictureStatus('', '');
             syncProfilePictureSaveState();
@@ -653,12 +662,11 @@ if (profilePictureUploadForm) {
     profilePictureUploadForm.addEventListener('submit', function (event) {
         event.preventDefault();
         if (profilePictureProcessing || !selectedProfilePictureIsValid) return;
+        const formData = new FormData(profilePictureUploadForm);
         setProfilePictureProcessing(true, 'save');
         setProfilePictureStatus('Saving your profile picture...', '');
-        submitProfilePictureForm(profilePictureUploadForm, 'upload').then(function (payload) {
-            updateProfilePictureDisplays(payload.image_url);
-            resetProfilePictureSelection();
-            setProfilePictureStatus(payload.message, 'success');
+        submitProfilePictureForm(profilePictureUploadForm, 'upload', formData).then(function () {
+            window.location.assign('profile.php');
         }).catch(function (error) {
             setProfilePictureStatus(profilePictureRequestError(error, 'save'), 'error');
         }).finally(function () {
@@ -672,9 +680,10 @@ if (profilePictureRemoveForm) {
         event.preventDefault();
         if (profilePictureProcessing || !currentProfilePictureUrl) return;
         if (!window.confirm('Remove your profile picture?')) return;
+        const formData = new FormData(profilePictureRemoveForm);
         setProfilePictureProcessing(true, 'remove');
         setProfilePictureStatus('Removing your profile picture...', '');
-        submitProfilePictureForm(profilePictureRemoveForm, 'remove').then(function (payload) {
+        submitProfilePictureForm(profilePictureRemoveForm, 'remove', formData).then(function (payload) {
             updateProfilePictureDisplays(payload.image_url);
             resetProfilePictureSelection();
             setProfilePictureStatus(payload.message, 'success');

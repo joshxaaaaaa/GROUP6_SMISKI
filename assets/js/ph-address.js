@@ -1,17 +1,3 @@
-/*
- * Cascading Philippine address selects: Region → Province → City/Municipality → Barangay.
- * Data: PSGC static API (https://psgc.gitlab.io/api/).
- *
- * Markup is rendered by renderPhAddressFields() in config/ph_address.php:
- *   <div data-ph-address>
- *     <select data-ph-level="region|province|city|barangay" name="*_code">…
- *     <input type="hidden" data-ph-name="region|province|city|barangay" name="*_name">
- *   </div>
- * Server-rendered selected options are treated as the initial selection.
- *
- * API: PhAddress.init(root?), PhAddress.setValue(root, {region_code, province_code, city_code,
- *      barangay_code, street_address, legacy, keepErrors}), PhAddress.reset(root)
- */
 (function () {
     'use strict';
 
@@ -45,7 +31,7 @@
                 memory[path] = Promise.resolve(JSON.parse(stored));
                 return memory[path];
             }
-        } catch (e) { /* storage unavailable */ }
+        } catch (e) {}
 
         memory[path] = fetch(API + path, { headers: { Accept: 'application/json' } })
             .then(function (res) {
@@ -55,7 +41,7 @@
             .then(function (data) {
                 if (!Array.isArray(data)) throw new Error('Unexpected response');
                 var list = slim(data);
-                try { window.sessionStorage.setItem(key, JSON.stringify(list)); } catch (e) { /* quota */ }
+                try { window.sessionStorage.setItem(key, JSON.stringify(list)); } catch (e) {}
                 return list;
             });
         memory[path].catch(function () { delete memory[path]; });
@@ -226,7 +212,6 @@
                 var provinces = lists[0].slice().sort(byName);
                 var regionCities = lists[1];
                 if (!provinces.length) {
-                    // NCR: no provinces, cities belong to the region directly.
                     self.setPlaceholder('province', 'Not applicable', true, userAction);
                     self.fillCities(regionCities, preset, userAction);
                     return;

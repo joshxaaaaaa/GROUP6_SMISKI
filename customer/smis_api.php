@@ -1,12 +1,4 @@
 <?php
-/**
- * JSON endpoint for the SMIS chat widget.
- *
- * GET  ?action=history          -> the visitor's current conversation
- * POST action=send, message     -> SMIS's reply (POSTs need the CSRF token, checked in config/db.php)
- * POST action=reset             -> start a new conversation
- * POST action=handoff, note     -> send the chat to the store team (signed-in customers)
- */
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/smis.php';
 
@@ -86,8 +78,6 @@ try {
     $userMessageId = smisSaveMessage($db, $conversationId, 'user', $message);
     $history = smisModelHistory($db, $conversationId, $userMessageId);
 
-    // Gemini can take several seconds: release the session lock so the rest of the site stays responsive,
-    // allow enough PHP time for the reply deadline, and finish saving even if the visitor leaves the page.
     session_write_close();
     @set_time_limit(SMIS_REPLY_DEADLINE_SECONDS + 20);
     ignore_user_abort(true);
@@ -103,8 +93,6 @@ try {
     try {
         $reply = smisGenerateReply($db, $history, $message, $userId);
     } catch (Throwable $e) {
-        // Any failure (Gemini down, slow, rate-limited, or a bug) ends as a friendly message in the chat;
-        // the failed question is marked so it is not sent to Gemini as memory later.
         logAppError('SMIS Gemini request failed', $e);
         $status = $e instanceof GeminiException ? $e->httpStatus : -1;
         if ($e instanceof GeminiException && ($e->isRateLimited() || $e->httpStatus === 503)) {

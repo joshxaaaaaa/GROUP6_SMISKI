@@ -43,7 +43,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             logActivity($adminId, 'SMIS_SETTINGS', 'Deleted ' . $deleted . ' expired SMIS conversation(s)');
             setFlash('success', $deleted ? $deleted . ' expired conversation(s) deleted.' : 'No conversations are past the retention period.');
         } elseif ($action === 'test') {
-            // Sends one tiny request to Gemini so admins can confirm the key, model and network work on this server.
             if (!geminiEnabled()) {
                 setFlash('error', 'No Gemini API key is set. Add it to config/gemini.local.php or the GEMINI_API_KEY environment variable.');
             } else {

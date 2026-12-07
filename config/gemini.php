@@ -1,16 +1,9 @@
 <?php
-/**
- * Minimal Google Gemini API client (generateContent over REST, plain cURL).
- *
- * The API key lives in config/gemini.local.php (not committed; copy gemini.local.example.php)
- * or in the GEMINI_API_KEY environment variable. It is only ever used server-side.
- */
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/';
 const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
 class GeminiException extends RuntimeException {
-    /** HTTP status from Gemini (0 = network error). */
     public $httpStatus;
 
     public function __construct(string $message, int $httpStatus = 0) {
@@ -56,7 +49,6 @@ function geminiConfig(): array {
         'thinking_level' => in_array($thinking, ['minimal', 'low', 'medium', 'high'], true) ? $thinking : '',
         'max_output_tokens' => max(256, min(8192, (int)($local['max_output_tokens'] ?? 2048))),
         'timeout' => max(5, min(60, (int)($local['timeout'] ?? 20))),
-        // Testing only: point the client at a local Gemini mock. Ignored unless it is a localhost URL.
         'api_base' => preg_match('#^http://(127\.0\.0\.1|localhost)(:\d+)?/#', (string)($local['api_base'] ?? '')) ? (string)$local['api_base'] : '',
     ];
     return $config;
@@ -66,12 +58,6 @@ function geminiEnabled(): bool {
     return (bool)preg_match('/^[A-Za-z0-9_\-]{20,}$/', geminiConfig()['api_key']);
 }
 
-/**
- * Calls models/{model}:generateContent and returns the decoded response.
- *
- * @param array $contents  Conversation turns: [['role' => 'user'|'model', 'parts' => [...]], ...]
- * @throws GeminiException
- */
 function geminiGenerateContent(array $contents, string $systemInstruction = '', array $functionDeclarations = [], string $toolMode = 'AUTO', ?int $timeout = null): array {
     $config = geminiConfig();
     if (!geminiEnabled()) {
@@ -84,7 +70,6 @@ function geminiGenerateContent(array $contents, string $systemInstruction = '', 
     }
     if ($functionDeclarations) {
         $body['tools'] = [['functionDeclarations' => $functionDeclarations]];
-        // AUTO lets the model call tools; NONE forces a plain-text answer.
         $body['toolConfig'] = ['functionCallingConfig' => ['mode' => $toolMode === 'NONE' ? 'NONE' : 'AUTO']];
     }
     $generation = ['maxOutputTokens' => $config['max_output_tokens']];
@@ -114,7 +99,6 @@ function geminiGenerateContent(array $contents, string $systemInstruction = '', 
     curl_close($ch);
 
     if ($raw === false) {
-        // 408 = Gemini did not answer in time; 0 = could not connect (DNS, SSL, network).
         throw new GeminiException('Gemini request failed: ' . $curlError, $curlErrno === CURLE_OPERATION_TIMEDOUT ? 408 : 0);
     }
     $json = json_decode((string)$raw, true);

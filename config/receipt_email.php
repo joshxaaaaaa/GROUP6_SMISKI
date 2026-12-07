@@ -110,11 +110,11 @@ function sendOrderReceiptEmail($orderNumber, $customerId)
     $mail->isHTML(true);
     $mail->Subject = 'Your Project Smiski Purchase Receipt';
     $mail->addEmbeddedImage(
-        __DIR__ . '/../assets/ecommerce-logo.png',
+        __DIR__ . '/../assets/ecommerce-logo.jpg',
         'project-smiski-logo',
-        'ecommerce-logo.png',
+        'ecommerce-logo.jpg',
         'base64',
-        'image/png'
+        'image/jpeg'
     );
 
     $mail->Body = "

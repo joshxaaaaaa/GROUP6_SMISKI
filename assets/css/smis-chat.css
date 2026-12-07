@@ -1,5 +1,3 @@
-/* SMIS chat widget. Uses the store's theme variables from smiski.css (light and glow themes). */
-
 .smis { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 1500; font-family: var(--font-body); }
 body.has-smis #cartToast { bottom: 5.4rem; }
 body.smis-open #cartToast { bottom: 1.5rem; right: auto; left: 1.5rem; }

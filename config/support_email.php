@@ -1,16 +1,9 @@
 <?php
-/**
- * Emails an admin's reply to a Contact Us message.
- * Guests have no account, so email is the only way a reply reaches them.
- */
 
 use PHPMailer\PHPMailer\PHPMailer;
 
 require_once __DIR__ . '/../vendor/autoload.php';
 
-/**
- * Reserved test domains (RFC 2606/6761) can never receive mail, so they are not sent to the mail server.
- */
 function isUndeliverableTestAddress(string $email): bool {
     $domain = strtolower((string)substr(strrchr($email, '@') ?: '', 1));
     if ($domain === '') {
@@ -22,11 +15,6 @@ function isUndeliverableTestAddress(string $email): bool {
     return (bool)preg_match('/(^|\.)(test|example|invalid|localhost)$/', $domain);
 }
 
-/**
- * @param array  $ticket contact_messages row (name, email, subject, message, created_at)
- * @param string $reply  the admin's reply text
- * @return string 'sent', 'skipped' (reserved test address) or 'failed'
- */
 function sendContactReplyEmail(array $ticket, string $reply): string {
     $email = (string)($ticket['email'] ?? '');
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -60,7 +48,7 @@ function sendContactReplyEmail(array $ticket, string $reply): string {
         $mail->addAddress($email, $name);
         $mail->isHTML(true);
         $mail->Subject = 'Re: ' . preg_replace('/[\r\n]+/', ' ', $subject);
-        $mail->addEmbeddedImage(__DIR__ . '/../assets/ecommerce-logo.png', 'project-smiski-logo', 'ecommerce-logo.png', 'base64', 'image/png');
+        $mail->addEmbeddedImage(__DIR__ . '/../assets/ecommerce-logo.jpg', 'project-smiski-logo', 'ecommerce-logo.jpg', 'base64', 'image/jpeg');
 
         $mail->Body = "
             <div style='margin:0;padding:32px 16px;background:#ffffff;font-family:Inter,Arial,sans-serif;color:#333333;'>

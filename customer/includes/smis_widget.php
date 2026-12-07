@@ -1,5 +1,4 @@
 <?php
-// SMIS chat widget. Included from footer.php when SMIS is enabled for this visitor.
 $smisSignedIn = smisCurrentUserId() !== null;
 ?>
 <div class="smis" id="smis" data-api="smis_api.php" data-signed-in="<?= $smisSignedIn ? '1' : '0' ?>" data-max="<?= SMIS_MAX_MESSAGE_LENGTH ?>">
