@@ -16,11 +16,28 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/validation.php';
 require_once __DIR__ . '/store.php';
 
-define('DB_HOST', 'localhost');
-define('DB_PORT', '3307');
-define('DB_USER', 'root');
-define('DB_PASS', 'offseashore');
-define('DB_NAME', 'db_smiski');
+$dbLocalConfig = [];
+$dbLocalConfigPath = __DIR__ . '/db.local.php';
+if (is_file($dbLocalConfigPath)) {
+    $loadedDbConfig = require $dbLocalConfigPath;
+    if (is_array($loadedDbConfig)) {
+        $dbLocalConfig = $loadedDbConfig;
+    }
+}
+$dbConfigValue = static function (string $environmentName, string $localKey, string $default) use ($dbLocalConfig): string {
+    $environmentValue = getenv($environmentName);
+    if ($environmentValue !== false) {
+        return $environmentValue;
+    }
+    $localValue = $dbLocalConfig[$localKey] ?? null;
+    return is_scalar($localValue) ? (string)$localValue : $default;
+};
+
+define('DB_HOST', $dbConfigValue('DB_HOST', 'host', 'localhost'));
+define('DB_PORT', $dbConfigValue('DB_PORT', 'port', '3306'));
+define('DB_USER', $dbConfigValue('DB_USER', 'user', ''));
+define('DB_PASS', $dbConfigValue('DB_PASS', 'pass', ''));
+define('DB_NAME', $dbConfigValue('DB_NAME', 'name', 'db_smiski'));
 define('DB_CHARSET', 'utf8mb4');
 
 function seedMissingProductImages(PDO $db) {

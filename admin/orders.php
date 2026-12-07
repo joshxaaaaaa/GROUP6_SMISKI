@@ -81,7 +81,7 @@ if (isset($_GET['ajax_details'])) {
         echo "<div><strong style='color:#064e3b;'>Delivery Address:</strong> " . htmlspecialchars($order['delivery_address']) . "</div>";
         echo "<div><strong style='color:#064e3b;'>Payment Method:</strong> " . htmlspecialchars($order['payment_method']) . " (" . ucfirst($order['payment_status'] ?? 'unpaid') . ")</div>";
         if (!empty($order['payment_receipt'])) {
-            echo "<div><strong style='color:#064e3b;'>GCash Receipt:</strong> <a href='../" . htmlspecialchars($order['payment_receipt']) . "' target='_blank' style='color:#15803d; font-weight:600;'>View Full Image</a></div>";
+            echo "<div><strong style='color:#064e3b;'>GCash Receipt:</strong> <a href='view-receipt.php?order_id=" . (int)$order['id'] . "' target='_blank' rel='noopener noreferrer' style='color:#15803d; font-weight:600;'>View Full Image</a></div>";
         }
         echo "<div><strong style='color:#064e3b;'>Discount:</strong> " . htmlspecialchars($order['discount_type'] ?? 'None') . " (-₱" . number_format($order['discount_amount'], 2) . ")</div>";
         echo "<div><strong style='color:#064e3b;'>Shipping Fee:</strong> ₱" . number_format($order['shipping_cost'], 2) . "</div>";
@@ -343,7 +343,7 @@ require_once __DIR__ . '/includes/header.php';
                             <td>
                                 <?php if ($isGcash && !empty($o['payment_receipt'])): ?>
                                     <button type="button" class="btn btn-secondary btn-sm" onclick='openReceiptModal(<?= jsonAttr($o) ?>)'>
-                                        <img src="../<?= htmlspecialchars($o['payment_receipt']) ?>" alt="" style="width:26px;height:26px;object-fit:cover;border-radius:6px;border:1px solid var(--line);">
+                                        <img src="view-receipt.php?order_id=<?= (int)$o['id'] ?>" alt="" style="width:26px;height:26px;object-fit:cover;border-radius:6px;border:1px solid var(--line);">
                                         View receipt
                                     </button>
                                 <?php elseif ($isGcash && ($o['payment_status'] ?? '') !== 'paid'): ?>
@@ -491,7 +491,7 @@ function openReceiptModal(o) {
     const notice = document.getElementById('no_receipt_notice');
 
     if (o.payment_receipt && o.payment_receipt.trim() !== '') {
-        img.src = '../' + o.payment_receipt;
+        img.src = 'view-receipt.php?order_id=' + encodeURIComponent(o.id);
         img.style.display = 'block';
         if (notice) notice.style.display = 'none';
     } else {
@@ -583,7 +583,7 @@ if (isset($_GET['ajax_details'])) {
         echo "<div><strong style='color:#064e3b;'>Delivery Address:</strong> " . htmlspecialchars($order['delivery_address']) . "</div>";
         echo "<div><strong style='color:#064e3b;'>Payment Method:</strong> " . htmlspecialchars($order['payment_method']) . " (" . ucfirst($order['payment_status'] ?? 'unpaid') . ")</div>";
         if (!empty($order['payment_receipt'])) {
-            echo "<div><strong style='color:#064e3b;'>GCash Receipt:</strong> <a href='../" . htmlspecialchars($order['payment_receipt']) . "' target='_blank' style='color:#15803d; font-weight:600;'>View Full Image</a></div>";
+            echo "<div><strong style='color:#064e3b;'>GCash Receipt:</strong> <a href='view-receipt.php?order_id=" . (int)$order['id'] . "' target='_blank' rel='noopener noreferrer' style='color:#15803d; font-weight:600;'>View Full Image</a></div>";
         }
         echo "<div><strong style='color:#064e3b;'>Discount:</strong> " . htmlspecialchars($order['discount_type'] ?? 'None') . " (-₱" . number_format($order['discount_amount'], 2) . ")</div>";
         echo "<div><strong style='color:#064e3b;'>Shipping Fee:</strong> ₱" . number_format($order['shipping_cost'], 2) . "</div>";

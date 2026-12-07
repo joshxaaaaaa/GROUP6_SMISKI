@@ -1,10 +1,3 @@
-DROP DATABASE IF EXISTS db_smiski;
-CREATE DATABASE db_smiski
-CHARACTER SET utf8mb4
-COLLATE utf8mb4_unicode_ci;
-
-USE db_smiski;
-
 CREATE TABLE users (
     id INT PRIMARY KEY AUTO_INCREMENT,
     full_name VARCHAR(100) NOT NULL,
@@ -299,22 +292,33 @@ CREATE TABLE smis_messages (
     CONSTRAINT fk_smis_msg_conv FOREIGN KEY (conversation_id) REFERENCES smis_conversations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DELIMITER //
-
-CREATE TRIGGER tr_orders_before_insert
-BEFORE INSERT ON orders
-FOR EACH ROW
-BEGIN
-    IF NEW.order_number IS NULL OR NEW.order_number = '' THEN
-        SET NEW.order_number = CONCAT('ORD-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', LPAD(FLOOR(RAND() * 9999), 4, '0'));
-    END IF;
-END //
-
-DELIMITER ;
-
 INSERT INTO users (full_name, email, password, phone, role, status) VALUES
 ('Administrator', 'admin@admin.com', '$2y$10$Vz0OArAk1JWPJF72kiRIVOe/SNZjB1qzNUxv7/BgNsqyBnyk4Va2C', '09123456789', 'admin', 'active'),
 ('System Admin', 'admin@ecommerce.com', '$2y$10$RHg32NHwtpkBiAjoOPc3buu3jpsp1Tmh/C6h2AnfkiZ23MjA9f.Ue', '09123456788', 'admin', 'active');
+
+INSERT INTO users (
+    full_name, email, password, phone, address, street_address,
+    region_code, region_name, province_code, province_name,
+    city_code, city_name, barangay_code, barangay_name, role, status,
+    email_verified_at, terms_accepted_at, terms_version, privacy_policy_version
+) VALUES (
+    'Demo Customer', 'demo.customer@example.com', '$2y$10$ZkxfIPnkJDgNlk/BUy.3UeC5Q.CjErK0XQkrKXU7.QlHMDQd3KDgy', '09120000000',
+    '123 Sample Street, Demo Barangay, Demo City, Demo Province, Philippines',
+    '123 Sample Street',
+    'DEMO-REG', 'Demo Region', 'DEMO-PROV', 'Demo Province',
+    'DEMO-CITY', 'Demo City', 'DEMO-BRGY', 'Demo Barangay',
+    'customer', 'active', UTC_TIMESTAMP(), UTC_TIMESTAMP(), '1.4', '1.4'
+);
+
+SET @demo_customer_id = LAST_INSERT_ID();
+
+INSERT INTO user_consents (
+    user_id, terms_version, privacy_version, accepted_at, consent_method,
+    terms_document_hash, privacy_document_hash
+) VALUES (
+    @demo_customer_id, '1.4', '1.4', UTC_TIMESTAMP(), 'website_registration',
+    '6172efcab827580f45d693e854b245c2582589cd51d477171bbdaecdcfd3264d', 'dd2099494dd18ca62c427b1054c09d4edd04507ade4e78ec7db27f403546731c'
+);
 
 INSERT INTO categories (id, name, status) VALUES
 (1, 'Construction Series', 'active'),
@@ -484,6 +488,28 @@ INSERT INTO system_settings (setting_key, setting_value) VALUES
 ('store_schema_version', '3'),
 ('smis_enabled', '1'),
 ('smis_retention_days', '90');
+
+INSERT INTO orders (
+    order_number, customer_id, customer_name, phone, delivery_address,
+    delivery_street, delivery_region_code, delivery_region_name,
+    delivery_province_code, delivery_province_name, delivery_city_code,
+    delivery_city_name, delivery_barangay_code, delivery_barangay_name,
+    payment_method, payment_status, subtotal, discount_type, discount_amount,
+    shipping_cost, tax_amount, total_amount, status
+) VALUES
+('ORD-20261207-9001', @demo_customer_id, 'Demo Customer', '09120000000', '123 Sample Street, Demo Barangay, Demo City, Demo Province, Philippines', '123 Sample Street', 'DEMO-REG', 'Demo Region', 'DEMO-PROV', 'Demo Province', 'DEMO-CITY', 'Demo City', 'DEMO-BRGY', 'Demo Barangay', 'Cash on Delivery (COD)', 'unpaid', 1497.00, 'None', 0.00, 120.00, 179.64, 1796.64, 'pending'),
+('ORD-20261207-9002', @demo_customer_id, 'Demo Customer', '09120000000', '123 Sample Street, Demo Barangay, Demo City, Demo Province, Philippines', '123 Sample Street', 'DEMO-REG', 'Demo Region', 'DEMO-PROV', 'Demo Province', 'DEMO-CITY', 'Demo City', 'DEMO-BRGY', 'Demo Barangay', 'Credit / Debit Card', 'paid', 998.00, 'None', 0.00, 120.00, 119.76, 1237.76, 'processing'),
+('ORD-20261207-9003', @demo_customer_id, 'Demo Customer', '09120000000', '123 Sample Street, Demo Barangay, Demo City, Demo Province, Philippines', '123 Sample Street', 'DEMO-REG', 'Demo Region', 'DEMO-PROV', 'Demo Province', 'DEMO-CITY', 'Demo City', 'DEMO-BRGY', 'Demo Barangay', 'Credit / Debit Card', 'paid', 1198.00, 'None', 0.00, 120.00, 143.76, 1461.76, 'shipped'),
+('ORD-20261207-9004', @demo_customer_id, 'Demo Customer', '09120000000', '123 Sample Street, Demo Barangay, Demo City, Demo Province, Philippines', '123 Sample Street', 'DEMO-REG', 'Demo Region', 'DEMO-PROV', 'Demo Province', 'DEMO-CITY', 'Demo City', 'DEMO-BRGY', 'Demo Barangay', 'Cash on Delivery (COD)', 'paid', 499.00, 'None', 0.00, 120.00, 59.88, 678.88, 'delivered'),
+('ORD-20261207-9005', @demo_customer_id, 'Demo Customer', '09120000000', '123 Sample Street, Demo Barangay, Demo City, Demo Province, Philippines', '123 Sample Street', 'DEMO-REG', 'Demo Region', 'DEMO-PROV', 'Demo Province', 'DEMO-CITY', 'Demo City', 'DEMO-BRGY', 'Demo Barangay', 'Cash on Delivery (COD)', 'unpaid', 1497.00, 'None', 0.00, 120.00, 179.64, 1796.64, 'cancelled');
+
+INSERT INTO order_items (order_id, product_id, product_name, quantity, price, subtotal) VALUES
+((SELECT id FROM orders WHERE order_number = 'ORD-20261207-9001'), 1, 'SMISKI Digging a Hole', 1, 499.00, 499.00),
+((SELECT id FROM orders WHERE order_number = 'ORD-20261207-9001'), 2, 'SMISKI Crushing Rock', 2, 499.00, 998.00),
+((SELECT id FROM orders WHERE order_number = 'ORD-20261207-9002'), 7, 'SMISKI Giving a Bouquet', 2, 499.00, 998.00),
+((SELECT id FROM orders WHERE order_number = 'ORD-20261207-9003'), 19, 'SMISKI on His Smartphone', 2, 599.00, 1198.00),
+((SELECT id FROM orders WHERE order_number = 'ORD-20261207-9004'), 3, 'SMISKI Tightening Bolt', 1, 499.00, 499.00),
+((SELECT id FROM orders WHERE order_number = 'ORD-20261207-9005'), 8, 'SMISKI Wrapped Up', 3, 499.00, 1497.00);
 
 INSERT INTO discounts (name, description, discount_type, discount_value, min_purchase, min_completed_orders, usage_limit, start_date, end_date, is_active) VALUES
 ('Loyal Customer Discount', 'Automatic reward for customers with at least 5 completed (delivered) orders.', 'percentage', 5.00, 0, 5, NULL, NULL, NULL, 1);

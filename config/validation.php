@@ -914,23 +914,106 @@ function checkImageUpload($field, array $allowedTypes, $maxBytes = UPLOAD_MAX_BY
     return $result;
 }
 
+function receiptUploadDirectory() {
+    return __DIR__ . '/../assets/uploads/receipts';
+}
+
+function pathIsWithinDirectory($path, $directory) {
+    $normalizedPath = rtrim(str_replace('\\', '/', $path), '/') . '/';
+    $normalizedDirectory = rtrim(str_replace('\\', '/', $directory), '/') . '/';
+    $position = DIRECTORY_SEPARATOR === '\\'
+        ? stripos($normalizedPath, $normalizedDirectory)
+        : strpos($normalizedPath, $normalizedDirectory);
+
+    return $position === 0;
+}
+
+function ensureReceiptUploadDirectory() {
+    $directory = receiptUploadDirectory();
+    if (!is_dir($directory) && !@mkdir($directory, 0755, true) && !is_dir($directory)) {
+        logAppError('Receipt upload directory is not writable', $directory);
+        throw new UserFacingException('The file could not be saved. Please try again later.', 500);
+    }
+
+    $realDirectory = realpath($directory);
+    $appRoot = realpath(__DIR__ . '/..');
+    $documentRoot = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
+    if (
+        $realDirectory === false
+        || $appRoot === false
+        || is_link($directory)
+        || !pathIsWithinDirectory($realDirectory, $appRoot)
+        || ($documentRoot !== false && !pathIsWithinDirectory($realDirectory, $documentRoot))
+    ) {
+        logAppError('Receipt upload directory is invalid', $directory);
+        throw new UserFacingException('The file could not be saved. Please try again later.', 500);
+    }
+
+    return $realDirectory;
+}
+
+function receiptFilenameFromStoredPath($storedPath) {
+    $prefix = 'assets/uploads/receipts/';
+    if (!is_string($storedPath) || strpos($storedPath, $prefix) !== 0) {
+        return null;
+    }
+
+    $filename = substr($storedPath, strlen($prefix));
+    if (!preg_match('/\Agcash_[A-Za-z0-9_-]{1,120}\.(?:jpe?g|png|webp|heic|heif|avif|bmp|tiff)\z/i', $filename)) {
+        return null;
+    }
+
+    return $filename;
+}
+
 function storeCheckedUpload(array $checked, $subDir, $prefix) {
     $relativeDir = 'assets/uploads/' . $subDir . '/';
-    $absoluteDir = __DIR__ . '/../' . $relativeDir;
-    if (!is_dir($absoluteDir) && !@mkdir($absoluteDir, 0755, true)) {
+    $isReceipt = $subDir === 'receipts';
+    $absoluteDir = $isReceipt
+        ? ensureReceiptUploadDirectory()
+        : __DIR__ . '/../' . $relativeDir;
+    $directoryMode = 0755;
+    if (!is_dir($absoluteDir) && !@mkdir($absoluteDir, $directoryMode, true)) {
         logAppError('Upload directory not writable', $absoluteDir);
         throw new UserFacingException('The file could not be saved. Please try again later.', 500);
     }
     $filename = $prefix . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(8)) . '.' . $checked['ext'];
-    if (!move_uploaded_file($checked['tmp'], $absoluteDir . $filename)) {
-        logAppError('move_uploaded_file failed', $absoluteDir . $filename);
+    $absolutePath = rtrim($absoluteDir, '/\\') . DIRECTORY_SEPARATOR . $filename;
+    if (!move_uploaded_file($checked['tmp'], $absolutePath)) {
+        logAppError('move_uploaded_file failed', $absolutePath);
         throw new UserFacingException('The file could not be saved. Please try again later.', 500);
     }
-    @chmod($absoluteDir . $filename, 0644);
+    @chmod($absolutePath, 0644);
     return $relativeDir . $filename;
 }
 
 function deleteStoredUpload($relativePath) {
+    $receiptFilename = receiptFilenameFromStoredPath($relativePath);
+    if ($receiptFilename !== null) {
+        $receiptDirectory = realpath(receiptUploadDirectory());
+        $appRoot = realpath(__DIR__ . '/..');
+        if (
+            $receiptDirectory === false
+            || $appRoot === false
+            || is_link(receiptUploadDirectory())
+            || !pathIsWithinDirectory($receiptDirectory, $appRoot)
+        ) {
+            return;
+        }
+
+        $absoluteReceiptPath = $receiptDirectory . DIRECTORY_SEPARATOR . $receiptFilename;
+        $realReceiptPath = realpath($absoluteReceiptPath);
+        if (
+            $realReceiptPath !== false
+            && is_file($realReceiptPath)
+            && !is_link($absoluteReceiptPath)
+            && pathIsWithinDirectory($realReceiptPath, $receiptDirectory)
+        ) {
+            @unlink($absoluteReceiptPath);
+        }
+        return;
+    }
+
     if ($relativePath && strpos($relativePath, 'assets/uploads/') === 0 && strpos($relativePath, '..') === false) {
         $absolute = __DIR__ . '/../' . $relativePath;
         if (is_file($absolute)) {

@@ -260,14 +260,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $orderColumns .= ", discount_id";
                 $orderValues[] = $discountId;
             }
-            $orderStmt = $db->prepare("INSERT INTO orders ($orderColumns) VALUES (" . implode(', ', array_fill(0, count($orderValues), '?')) . ")");
-            $orderStmt->execute($orderValues);
+            $orderDate = $db->query("SELECT DATE_FORMAT(CURRENT_TIMESTAMP(), '%Y%m%d')")->fetchColumn();
+            if (!is_string($orderDate) || !preg_match('/^\d{8}$/', $orderDate)) {
+                throw new RuntimeException('Unable to determine the order date.');
+            }
+            $orderNumberStart = random_int(0, 9999);
+            $orderNum = null;
+            $orderStmt = $db->prepare("INSERT INTO orders (order_number, $orderColumns) VALUES (?, " . implode(', ', array_fill(0, count($orderValues), '?')) . ")");
+            for ($attempt = 0; $attempt < 10000; $attempt++) {
+                $candidateOrderNumber = sprintf(
+                    'ORD-%s-%04d',
+                    $orderDate,
+                    ($orderNumberStart + $attempt) % 10000
+                );
+                try {
+                    $orderStmt->execute([$candidateOrderNumber, ...$orderValues]);
+                    $orderNum = $candidateOrderNumber;
+                    break;
+                } catch (PDOException $e) {
+                    if ($e->getCode() !== '23000' || (int)($e->errorInfo[1] ?? 0) !== 1062) {
+                        throw $e;
+                    }
+                }
+            }
+            if ($orderNum === null) {
+                throw new RuntimeException('No unique order numbers remain for today.');
+            }
 
             $orderId = $db->lastInsertId();
-
-            $noStmt = $db->prepare("SELECT order_number FROM orders WHERE id = ?");
-            $noStmt->execute([$orderId]);
-            $orderNum = $noStmt->fetchColumn();
 
             $itemStmt = $db->prepare("INSERT INTO order_items (order_id, product_id, product_name, quantity, price, subtotal) VALUES (?, ?, ?, ?, ?, ?)");
             $stockStmt = $db->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND status = 'active' AND stock_quantity >= ?");
