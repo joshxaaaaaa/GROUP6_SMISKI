@@ -68,8 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $v = new Validator($_POST);
         $password = $v->newPassword('password', [
-            'required' => 'Please enter your new password.',
-            'requirements' => 'Password must meet the required security requirements.'
+            'required' => 'Please enter your new password.'
         ]);
         $v->confirmation('password_confirm', $password, [
             'required' => 'Please confirm your new password.'
@@ -198,7 +197,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
-    <link rel="stylesheet" href="../assets/css/smiski.css">
+    <link rel="stylesheet" href="../assets/css/smiski.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/smiski.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
 </head>
 
@@ -253,11 +252,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <?= invalidAttr($errors, 'password') ?>
                         required
                         minlength="8"
-                        maxlength="72"
+                        maxlength="12"
                         data-password-strength
+                        data-password-rules="#resetPasswordRules"
                         data-msg-required="Please enter your new password."
-                        data-msg-password-weak="Password must meet the required security requirements."
-                        data-msg-maxlength="Password must meet the required security requirements."
+                        data-msg-password-weak="Password does not meet the security requirements."
+                        data-msg-maxlength="Password must not exceed 12 characters."
                         autocomplete="new-password"
                         placeholder="Enter your new password"
                     >
@@ -273,9 +273,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </button>
 
                 </div>
-                <small class="field-hint">
-                    At least 8 characters, with at least one letter and one number.
-                </small>
+                <ul class="password-rules" id="resetPasswordRules">
+                    <li data-rule="length"><i class="fa-regular fa-circle"></i> 8-12 characters</li>
+                    <li data-rule="uppercase"><i class="fa-regular fa-circle"></i> At least one uppercase letter</li>
+                    <li data-rule="lowercase"><i class="fa-regular fa-circle"></i> At least one lowercase letter</li>
+                    <li data-rule="number"><i class="fa-regular fa-circle"></i> At least one number</li>
+                    <li data-rule="symbol"><i class="fa-regular fa-circle"></i> At least one of ! @ # $ % ^ &amp; * _ -</li>
+                    <li data-rule="allowed"><i class="fa-regular fa-circle"></i> Only letters, numbers, and allowed symbols</li>
+                    <li data-rule="weak"><i class="fa-regular fa-circle"></i> Avoid common words, repeats, and sequences</li>
+                </ul>
 
                 <?= fieldError($errors, 'password') ?>
             </div>
@@ -289,7 +295,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         class="input<?= invalidClass($errors, 'password_confirm') ?>"
                         <?= invalidAttr($errors, 'password_confirm') ?>
                         required
-                        maxlength="72"
+                        maxlength="12"
                         data-msg-required="Please confirm your new password."
                         data-match="#password"
                         autocomplete="new-password"
@@ -333,7 +339,7 @@ function togglePassword(inputId, iconId) {
 }
 </script>
 
-<script src="../assets/js/form-validation.js"></script>
+<script src="../assets/js/form-validation.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/form-validation.js') ?>"></script>
 
 </body>
 </html>

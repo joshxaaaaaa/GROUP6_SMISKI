@@ -30,18 +30,15 @@ try {
 } catch (Exception $e) {
 }
 
-$shippingCost = 50.00;
 $taxRate = 12.0; 
-
-$settingsStmt = $db->query("SELECT setting_key, setting_value FROM system_settings");
+$settingsStmt = $db->query("SELECT setting_key, setting_value FROM system_settings WHERE setting_key = 'tax_rate'");
 while ($row = $settingsStmt->fetch()) {
-    if ($row['setting_key'] === 'shipping_cost') $shippingCost = floatval($row['setting_value']);
     if ($row['setting_key'] === 'tax_rate') $taxRate = floatval($row['setting_value']);
 }
 
 $productIds = array_keys($_SESSION['cart']);
 $inClause = implode(',', array_fill(0, count($productIds), '?'));
-$stmt = $db->prepare("SELECT * FROM products WHERE id IN ($inClause)");
+$stmt = $db->prepare("SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id IN ($inClause)");
 $stmt->execute($productIds);
 $products = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -67,11 +64,13 @@ foreach ($products as $p) {
         'id' => $p['id'],
         'name' => $p['name'],
         'price' => $p['price'],
+        'category_name' => $p['category_name'] ?? '',
         'quantity' => $qty,
         'subtotal' => $itemSubtotal
     ];
 }
 $subtotal = round($subtotal, 2);
+$cartPieceCount = getSmiskiCartPieceCount($cartItems);
 
 if (empty($cartItems)) {
     setFlash('error', 'Your cart is empty or its items are no longer available.');
@@ -94,6 +93,9 @@ if (!$account || $account['status'] !== 'active') {
     header("Location: login.php", true, 303);
     exit;
 }
+
+$shippingRegionCode = (string)($account['region_code'] ?? '');
+$shippingCost = getSmiskiShippingCost($cartPieceCount, $shippingRegionCode);
 
 $checkoutDiscounts = getCheckoutDiscounts((int)$account['id'], $subtotal);
 
@@ -127,6 +129,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $phone = $v->phone('phone');
     $phAddress = validatePhAddress($v, $_POST);
     $address = $phAddress['full'];
+    $shippingRegionCode = $phAddress['region_code'];
+    $shippingCost = getSmiskiShippingCost($cartPieceCount, $shippingRegionCode);
+    if ($shippingCost === null && !$v->hasError('region_code')) {
+        $v->addError('region_code', 'Shipping is not available for the selected region. Please select another region.');
+    }
     $paymentChoice = $v->choice('payment_method', $allowedPaymentMethods, ['requiredMessage' => 'Please choose a payment method.']);
     $rawDiscount = $_POST['discount_id'] ?? null;
     $discountChoice = null;
@@ -385,7 +392,7 @@ foreach ($availableDiscounts as $d) {
     }
 }
 $previewTax = ($subtotal - $previewDiscount) * ($taxRate / 100);
-$previewTotal = ($subtotal - $previewDiscount) + $previewTax + $shippingCost;
+$previewTotal = ($subtotal - $previewDiscount) + $previewTax + ($shippingCost ?? 0);
 
 if (file_exists('includes/header.php')) {
     include 'includes/header.php';
@@ -635,7 +642,10 @@ if (file_exists('includes/header.php')) {
                         <b>-₱<span id="displayDiscount"><?= number_format($previewDiscount, 2) ?></span></b>
                     </div>
 
-                    <div class="sum-line"><span>Shipping fee</span><b>₱<?= number_format($shippingCost, 2) ?></b></div>
+                    <div class="sum-line">
+                        <span>Shipping fee (<span id="displayPieceCount"><?= $cartPieceCount ?> pc<?= $cartPieceCount === 1 ? '' : 's' ?></span>)</span>
+                        <b id="displayShippingFee"><?= $shippingCost === null ? 'Select region' : '₱' . number_format($shippingCost, 2) ?></b>
+                    </div>
 
                     <div class="sum-line"><span>VAT tax (12%)</span><b>₱<span id="displayTax"><?= number_format($previewTax, 2) ?></span></b></div>
 
@@ -664,10 +674,27 @@ if (file_exists('includes/header.php')) {
 
 <script>
 const baseSubtotal = <?= json_encode($subtotal) ?>;
-const shippingCost = <?= json_encode($shippingCost) ?>;
+const initialShippingRegionCode = <?= json_encode($shippingRegionCode) ?>;
+const cartPieceCount = <?= json_encode($cartPieceCount) ?>;
+const shippingRates = <?= json_encode(getSmiskiShippingRates()) ?>;
+const shippingZones = <?= json_encode(getSmiskiShippingZones()) ?>;
 const taxRate = <?= json_encode($taxRate) ?>;
 function formatPeso(value) {
     return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function selectedShippingCost() {
+    const regionSelect = document.querySelector('select[data-ph-level="region"]');
+    let regionCode = regionSelect ? regionSelect.value : '';
+    if (!regionCode && (!regionSelect || regionSelect.options.length <= 1)) {
+        regionCode = initialShippingRegionCode;
+    }
+    const prefix = String(regionCode).slice(0, 2);
+    const zone = Object.keys(shippingZones).find(key => shippingZones[key].includes(prefix));
+    if (!zone) return null;
+
+    const tier = cartPieceCount <= 3 ? 'base' : (cartPieceCount <= 8 ? 'medium' : 'bulk');
+    return shippingRates[tier][zone];
 }
 
 function selectedDiscount() {
@@ -681,10 +708,12 @@ function calculateTotal() {
     const discount = Math.min(selected.amount, baseSubtotal);
     const discountedSub = baseSubtotal - discount;
     const tax = discountedSub * (taxRate / 100);
-    const grandTotal = discountedSub + tax + shippingCost;
+    const shippingCost = selectedShippingCost();
+    const grandTotal = discountedSub + tax + (shippingCost || 0);
 
     document.getElementById('displayDiscount').innerText = formatPeso(discount);
     document.getElementById('displayTax').innerText = formatPeso(tax);
+    document.getElementById('displayShippingFee').innerText = shippingCost === null ? 'Select region' : '₱' + formatPeso(shippingCost);
     document.getElementById('displayGrandTotal').innerText = formatPeso(grandTotal);
     document.getElementById('displaySavings').innerText = formatPeso(discount);
     document.getElementById('discountLabel').innerText = selected.label;
@@ -709,6 +738,8 @@ function calculateTotal() {
 document.querySelectorAll('input[name="discount_id"]').forEach(radio => {
     radio.addEventListener('change', calculateTotal);
 });
+const shippingRegionSelect = document.querySelector('select[data-ph-level="region"]');
+if (shippingRegionSelect) shippingRegionSelect.addEventListener('change', calculateTotal);
 
 function togglePaymentSections() {
     const paymentRadios = document.querySelectorAll('input[name="payment_method"]');

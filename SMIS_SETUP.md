@@ -31,14 +31,14 @@ These limits are enforced in PHP, not only in the prompt:
 | `config/smis.php` | SMIS's instructions, the 6 lookups (tools), memory, rate limits, hand-off, retention |
 | `config/gemini.php` | Small cURL client for Gemini `generateContent` |
 | `admin/smis.php` | **Admin > SMIS Chat**: on/off switch, stats, chat logs, retention |
-| `migrations/007_smis_chat.sql` | `smis_conversations` and `smis_messages` tables, plus the `smis_enabled` and `smis_retention_days` settings |
+| `database.sql` | Complete fresh-install schema and seed data, including the SMIS tables and settings |
 
 SMIS remembers the last 20 messages (about 10 exchanges) of the current chat. Logging in or out starts a new chat.
 
 ## 1. Local setup (XAMPP)
 
 1. Get an API key: go to https://aistudio.google.com and choose **Get API key**, then **Create API key**.
-2. Run `migrations/007_smis_chat.sql` once on `db_smiski` (already done locally).
+2. For a fresh install, run `database.sql` once. It creates `db_smiski` and includes the SMIS tables and settings.
 3. Open `config/gemini.local.php`, which git ignores, and set `'api_key' => '...'`. To create the file, copy `config/gemini.local.example.php`. Never commit the key or put it in JavaScript.
 4. Reload any store page. The **Ask SMIS** bubble appears at the bottom right.
 
@@ -58,7 +58,7 @@ Admins browsing the store don't see the bubble. To test it, use a customer accou
 | Try | Expected |
 |---|---|
 | "What's in stock under ₱500?" | Short answer and product cards with Add to cart |
-| "How much is shipping and how can I pay?" | Shipping fee and payment methods from the store settings |
+| "How much is shipping and how can I pay?" | Shipping tiers by piece count and destination region, plus payment methods |
 | "Where is my order?" as a guest | Asks you to log in |
 | "Where is my order?" signed in | Your latest orders, plus an **Open Track Orders** link |
 | Another customer's order number | "No order with that number was found on this customer's account." |
@@ -71,7 +71,7 @@ Admins browsing the store don't see the bubble. To test it, use a customer accou
 ## 2. Deploying to the live website
 
 1. Upload the code. Don't upload your local `config/gemini.local.php`; create one on the server instead, or set the environment variables `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`).
-2. Run `migrations/007_smis_chat.sql`, or import `database.sql` for a fresh database.
+2. For a fresh database, import `database.sql` once; it creates the database, schema, and seed data in one step. Do not rerun it on a database that already contains project tables.
 3. Make sure PHP has the cURL extension with working SSL certificates, so outgoing HTTPS requests to `generativelanguage.googleapis.com` work. Some free hosting plans block outgoing requests to outside services; SMIS cannot work on those.
 4. In Google AI Studio or Google Cloud, for a real store:
    - turn on billing (paid tier), because on the free tier Google may use the chat content to improve its products and limits are low;
@@ -101,7 +101,7 @@ Admins browsing the store don't see the bubble. To test it, use a customer accou
 
 | Symptom | Check |
 |---|---|
-| No bubble | Admin > SMIS Chat shows the reason: missing key, migration not run, or switched off. Admins never see the bubble. |
+| No bubble | Admin > SMIS Chat shows the reason: missing key, database not initialized from `database.sql`, or switched off. Admins never see the bubble. |
 | "SMIS is taking a break" | Look in the PHP error log for `SMIS Gemini request failed`. Common causes: a wrong key (HTTP 400/403), a retired model ID (404), or no SSL/cURL on the host. |
 | "SMIS is getting a lot of questions" | Gemini rate limit (HTTP 429). Wait, or move to the paid tier. |
 | Error mentioning `thinking` | The model doesn't support thinking levels: set `'thinking_level' => ''`. |

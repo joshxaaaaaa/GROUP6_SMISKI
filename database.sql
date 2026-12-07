@@ -1,3 +1,11 @@
+-- Consolidated fresh-install database script.
+-- The schema below reflects the project migrations through 016.
+-- Run once against a fresh database; legacy-data backfills are not needed for a clean install.
+CREATE DATABASE IF NOT EXISTS db_smiski
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+USE db_smiski;
+
 CREATE TABLE users (
     id INT PRIMARY KEY AUTO_INCREMENT,
     full_name VARCHAR(100) NOT NULL,
@@ -138,6 +146,7 @@ CREATE TABLE orders (
     payment_method VARCHAR(50) DEFAULT 'cod',
     payment_receipt VARCHAR(255) NULL,
     payment_status VARCHAR(50) DEFAULT 'unpaid',
+    customer_received_at TIMESTAMP NULL DEFAULT NULL,
     subtotal DECIMAL(10,2) NOT NULL DEFAULT 0,
     discount_type VARCHAR(100) DEFAULT NULL,
     discount_id INT NULL,
@@ -479,6 +488,16 @@ INSERT INTO products (name, description, category_id, price, stock_quantity, sta
 ('Series 3 Bundle Series', 'Complete set of 6 original Smiski Series 3 figures featuring handstands and bridging.', 18, 2994.00, 5, 'active'),
 ('Series 2 Bundle Series', 'Complete set of 6 Smiski Series 2 figures featuring kneeling, daydreaming, and pushing poses.', 18, 2994.00, 5, 'active'),
 ('Series 1 Bundle Series', 'Complete set of 6 original Smiski Series 1 figures featuring hugging knees and classic hiding poses.', 18, 2994.00, 5, 'active');
+
+UPDATE products p
+JOIN categories c ON c.id = p.category_id
+SET p.image = 'assets/uploads/products/SMISKI Living Bundle Series.jpg'
+WHERE c.name = 'Bundle Series' AND p.name = 'Living Bundle Series';
+
+UPDATE products p
+JOIN categories c ON c.id = p.category_id
+SET p.image = 'assets/uploads/products/Smiski Hiding1.png'
+WHERE c.name = 'Series 3' AND p.name = 'Smiski Hiding';
 
 INSERT INTO system_settings (setting_key, setting_value) VALUES
 ('shipping_cost', '120'),

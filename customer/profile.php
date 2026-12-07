@@ -679,18 +679,20 @@ if (profilePictureRemoveForm) {
     profilePictureRemoveForm.addEventListener('submit', function (event) {
         event.preventDefault();
         if (profilePictureProcessing || !currentProfilePictureUrl) return;
-        if (!window.confirm('Remove your profile picture?')) return;
-        const formData = new FormData(profilePictureRemoveForm);
-        setProfilePictureProcessing(true, 'remove');
-        setProfilePictureStatus('Removing your profile picture...', '');
-        submitProfilePictureForm(profilePictureRemoveForm, 'remove', formData).then(function (payload) {
-            updateProfilePictureDisplays(payload.image_url);
-            resetProfilePictureSelection();
-            setProfilePictureStatus(payload.message, 'success');
-        }).catch(function (error) {
-            setProfilePictureStatus(profilePictureRequestError(error, 'remove'), 'error');
-        }).finally(function () {
-            setProfilePictureProcessing(false);
+        window.requestAppConfirmation('Remove your profile picture?').then(function (confirmed) {
+            if (!confirmed || profilePictureProcessing || !currentProfilePictureUrl) return;
+            const formData = new FormData(profilePictureRemoveForm);
+            setProfilePictureProcessing(true, 'remove');
+            setProfilePictureStatus('Removing your profile picture...', '');
+            submitProfilePictureForm(profilePictureRemoveForm, 'remove', formData).then(function (payload) {
+                updateProfilePictureDisplays(payload.image_url);
+                resetProfilePictureSelection();
+                setProfilePictureStatus(payload.message, 'success');
+            }).catch(function (error) {
+                setProfilePictureStatus(profilePictureRequestError(error, 'remove'), 'error');
+            }).finally(function () {
+                setProfilePictureProcessing(false);
+            });
         });
     });
 }

@@ -6,8 +6,8 @@ const MSG_EMAIL             = 'Please enter a valid email address.';
 const MSG_EMAIL_TAKEN       = 'This email address is already registered.';
 const MSG_PHONE             = 'Please enter a valid phone number using numbers only.';
 const MSG_PASSWORD_SHORT    = 'Password must be at least 8 characters long.';
-const MSG_PASSWORD_LONG     = 'Password must not exceed 72 characters.';
-const MSG_PASSWORD_WEAK     = 'Password must contain at least one letter and one number.';
+const MSG_PASSWORD_LONG     = 'Password must not exceed 12 characters.';
+const MSG_PASSWORD_WEAK     = 'Use 8-12 characters with uppercase and lowercase letters, a number, and one of ! @ # $ % ^ & * _ -. Avoid common words and sequences.';
 const MSG_PASSWORD_MISMATCH = 'Passwords do not match. Please try again.';
 const MSG_LOGIN_FAILED      = 'Invalid email or password.';
 const MSG_QUANTITY          = 'Please enter a valid quantity greater than zero.';
@@ -27,6 +27,37 @@ const MSG_RATE_LIMITED      = 'You are sending messages too quickly. Please wait
 
 function msgInsufficientStock($available) {
     return 'Insufficient stock. Only ' . max(0, (int)$available) . ' item(s) available.';
+}
+
+function passwordHasWeakPattern(string $password): bool {
+    $lowercase = strtr(strtolower($password), [
+        '0' => 'o', '1' => 'i', '3' => 'e', '4' => 'a', '5' => 's',
+        '@' => 'a', '$' => 's', '!' => 'i',
+    ]);
+    foreach (['password', 'qwerty', 'qwer', 'asdf', 'zxcv', 'letmein', 'welcome', 'admin', 'iloveyou', 'smiski'] as $commonPattern) {
+        if (strpos($lowercase, $commonPattern) !== false) {
+            return true;
+        }
+    }
+
+    if (preg_match('/(.)\\1{3}/i', $password)) {
+        return true;
+    }
+
+    $length = strlen($password);
+    for ($index = 0; $index <= $length - 4; $index++) {
+        $sequence = strtolower(substr($password, $index, 4));
+        if (preg_match('/^[a-z]{4}$/', $sequence) || preg_match('/^[0-9]{4}$/', $sequence)) {
+            $step = ord($sequence[1]) - ord($sequence[0]);
+            if (abs($step) === 1
+                && ord($sequence[2]) - ord($sequence[1]) === $step
+                && ord($sequence[3]) - ord($sequence[2]) === $step) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 error_reporting(E_ALL);
@@ -705,9 +736,14 @@ class Validator {
             $this->addError($field, $messages['required'] ?? MSG_REQUIRED);
         } elseif (strlen($value) < 8) {
             $this->addError($field, $messages['short'] ?? MSG_PASSWORD_SHORT);
-        } elseif (strlen($value) > 72) {
-            $this->addError($field, $messages['requirements'] ?? MSG_PASSWORD_LONG);
-        } elseif (!preg_match('/[A-Za-z]/', $value) || !preg_match('/[0-9]/', $value)) {
+        } elseif (strlen($value) > 12) {
+            $this->addError($field, $messages['long'] ?? MSG_PASSWORD_LONG);
+        } elseif (!preg_match('/^[A-Za-z0-9!@#$%^&*_-]+$/D', $value)
+            || !preg_match('/[A-Z]/', $value)
+            || !preg_match('/[a-z]/', $value)
+            || !preg_match('/[0-9]/', $value)
+            || !preg_match('/[!@#$%^&*_-]/', $value)
+            || passwordHasWeakPattern($value)) {
             $this->addError($field, $messages['requirements'] ?? MSG_PASSWORD_WEAK);
         }
         return $value;

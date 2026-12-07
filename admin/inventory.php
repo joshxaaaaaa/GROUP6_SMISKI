@@ -371,7 +371,7 @@ require_once __DIR__ . '/includes/header.php';
                                             </button>
                                         <?php endif; ?>
                                     </form>
-                                    <form method="POST" onsubmit="return confirm('Are you sure you want to delete or deactivate this product?')">
+                                    <form method="POST" data-confirm="Are you sure you want to delete or deactivate this product?">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= $p['id'] ?>">
@@ -568,7 +568,7 @@ require_once __DIR__ . '/includes/header.php';
                                         <?php endif; ?>
                                     </form>
                                     <?php if ($count === 0): ?>
-                                        <form method="POST" onsubmit="return confirm(<?= htmlspecialchars(json_encode('Delete the category "' . $c['name'] . '"?'), ENT_QUOTES) ?>)">
+                                        <form method="POST" data-confirm="<?= htmlspecialchars('Delete the category "' . $c['name'] . '"?', ENT_QUOTES, 'UTF-8') ?>">
                                             <?= csrfField() ?>
                                             <input type="hidden" name="action" value="category_delete">
                                             <input type="hidden" name="category_id" value="<?= $cid ?>">

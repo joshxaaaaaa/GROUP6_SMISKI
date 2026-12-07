@@ -12,7 +12,7 @@ $schemaReady = smisSchemaReady();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$schemaReady) {
-        abortRequest(503, 'Run migrations/007_smis_chat.sql first.', 'smis.php');
+        abortRequest(503, 'Initialize the database by running database.sql first.', 'smis.php');
     }
     $v = new Validator($_POST);
     $action = $v->choice('action', ['toggle', 'retention', 'purge', 'delete', 'test'], ['message' => MSG_INVALID_OPERATION]);
@@ -154,7 +154,7 @@ require_once __DIR__ . '/includes/header.php';
 <?php endif; ?>
 
 <?php if (!$schemaReady): ?>
-    <div class="alert alert-danger" role="alert"><i class="fa-solid fa-database"></i> <span>The SMIS tables are missing. Run <code>migrations/007_smis_chat.sql</code> on the database, then reload this page.</span></div>
+    <div class="alert alert-danger" role="alert"><i class="fa-solid fa-database"></i> <span>The SMIS tables are missing. Initialize the database using <code>database.sql</code>, then reload this page.</span></div>
 <?php elseif (!$keySet): ?>
     <div class="alert alert-danger" role="alert"><i class="fa-solid fa-key"></i> <span>No Gemini API key is set, so SMIS is hidden from customers. Add the key to <code>config/gemini.local.php</code> (see <code>SMIS_SETUP.md</code>).</span></div>
 <?php endif; ?>
@@ -300,7 +300,7 @@ require_once __DIR__ . '/includes/header.php';
                             <td>
                                 <div class="row-actions">
                                     <a href="smis.php?view=<?= (int)$c['id'] ?>&amp;page=<?= (int)$page ?>#conversation" class="btn btn-secondary btn-sm"><i class="fa-solid fa-eye"></i> View</a>
-                                    <form method="POST" onsubmit="return confirm('Delete this conversation? This cannot be undone.')">
+                                    <form method="POST" data-confirm="Delete this conversation? This cannot be undone.">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= (int)$c['id'] ?>">

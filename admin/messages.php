@@ -163,7 +163,7 @@ require_once __DIR__ . '/includes/header.php';
                                     <button type="button" onclick='openReplyModal(<?= jsonAttr($m) ?>)' class="btn btn-primary btn-sm" title="Reply to Message">
                                         <i class="fa-solid fa-reply"></i> Reply
                                     </button>
-                                    <form method="POST" onsubmit="return confirm('Are you sure you want to delete this message?')">
+                                    <form method="POST" data-confirm="Are you sure you want to delete this message?">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= $m['id'] ?>">

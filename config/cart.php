@@ -1,5 +1,60 @@
 <?php
 
+function getSmiskiShippingRates(): array {
+    return [
+        'base' => ['luzon' => 95, 'visayas' => 115, 'mindanao' => 135],
+        'medium' => ['luzon' => 150, 'visayas' => 180, 'mindanao' => 210],
+        'bulk' => ['luzon' => 250, 'visayas' => 290, 'mindanao' => 330],
+    ];
+}
+
+function getSmiskiShippingZones(): array {
+    return [
+        'luzon' => ['01', '02', '03', '04', '05', '13', '14', '17'],
+        'visayas' => ['06', '07', '08'],
+        'mindanao' => ['09', '10', '11', '12', '15', '16'],
+    ];
+}
+
+function getSmiskiShippingZone(string $regionCode): ?string {
+    if (!preg_match('/^\d{9,10}$/', $regionCode)) {
+        return null;
+    }
+
+    $regionPrefix = substr($regionCode, 0, 2);
+    foreach (getSmiskiShippingZones() as $zone => $prefixes) {
+        if (in_array($regionPrefix, $prefixes, true)) {
+            return $zone;
+        }
+    }
+
+    return null;
+}
+
+function getSmiskiShippingCost(int $pieceCount, string $regionCode): ?float {
+    $zone = getSmiskiShippingZone($regionCode);
+    if ($pieceCount < 1 || $zone === null) {
+        return null;
+    }
+
+    $tier = $pieceCount <= 3 ? 'base' : ($pieceCount <= 8 ? 'medium' : 'bulk');
+    $rates = getSmiskiShippingRates();
+    return (float)$rates[$tier][$zone];
+}
+
+function getSmiskiCartPieceCount(array $items): int {
+    $pieceCount = 0;
+    foreach ($items as $item) {
+        $quantity = max(0, (int)($item['quantity'] ?? 0));
+        $category = strtolower(trim((string)($item['category_name'] ?? '')));
+        $name = strtolower((string)($item['name'] ?? ''));
+        $isBundle = $category === 'bundle series' || strpos($name, 'bundle series') !== false;
+        $pieceCount += $quantity * ($isBundle ? 6 : 1);
+    }
+
+    return $pieceCount;
+}
+
 function ensureCartTable() {
     static $ready = false;
     if ($ready) {

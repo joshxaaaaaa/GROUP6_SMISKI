@@ -431,7 +431,7 @@ require_once __DIR__ . '/includes/header.php';
                                 <div class="row-actions">
                                     <button type="button" class="btn btn-secondary btn-sm btn-action-view" onclick='openViewModal(<?= jsonAttr($view) ?>)' title="View discount"><i class="fa-solid fa-eye"></i></button>
                                     <button type="button" class="btn btn-secondary btn-sm btn-action-edit" onclick='openEditModal(<?= jsonAttr(discountFormRow($d)) ?>)' title="Edit discount"><i class="fa-solid fa-pen-to-square"></i></button>
-                                    <form method="POST" onsubmit="return confirm(<?= htmlspecialchars(json_encode((int)$d['is_active'] === 1 ? 'Deactivate this discount? Customers will no longer be able to use it.' : 'Activate this discount? Eligible customers will be able to use it at checkout.'), ENT_QUOTES) ?>)">
+                                    <form method="POST" data-confirm="<?= htmlspecialchars((int)$d['is_active'] === 1 ? 'Deactivate this discount? Customers will no longer be able to use it.' : 'Activate this discount? Eligible customers will be able to use it at checkout.', ENT_QUOTES, 'UTF-8') ?>">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="toggle">
                                         <input type="hidden" name="id" value="<?= (int)$d['id'] ?>">
@@ -442,7 +442,7 @@ require_once __DIR__ . '/includes/header.php';
                                             <button type="submit" class="btn btn-primary btn-sm" title="Activate discount"><i class="fa-solid fa-toggle-on"></i> Activate</button>
                                         <?php endif; ?>
                                     </form>
-                                    <form method="POST" onsubmit="return confirm('Delete this discount permanently? Discounts that were already used in orders cannot be deleted.')">
+                                    <form method="POST" data-confirm="Delete this discount permanently? Discounts that were already used in orders cannot be deleted.">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= (int)$d['id'] ?>">

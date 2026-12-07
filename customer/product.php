@@ -519,7 +519,7 @@ require_once __DIR__ . '/includes/header.php';
                     </div>
                 </form>
                 <?php if ($canEditReview): ?>
-                    <form method="POST" action="<?= htmlspecialchars($productUrl) ?>#reviews" class="review-delete-form" onsubmit="return confirm('Delete your review and its photos? This cannot be undone.');">
+                    <form method="POST" action="<?= htmlspecialchars($productUrl) ?>#reviews" class="review-delete-form" data-confirm="Delete your review and its photos? This cannot be undone.">
                         <?= csrfField() ?>
                         <input type="hidden" name="action" value="delete_review">
                         <input type="hidden" name="form_token" value="<?= htmlspecialchars($reviewToken) ?>">

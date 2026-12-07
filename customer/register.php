@@ -40,9 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $v = new Validator($_POST);
         $name = $v->personName('name');
         $email = $v->email('email');
-        $password = $v->newPassword('password', [
-            'requirements' => 'Password must meet the required security requirements.'
-        ]);
+        $password = $v->newPassword('password');
         $v->confirmation('password_confirm', $password, [
             'required' => 'Please confirm your password.'
         ]);
@@ -231,7 +229,7 @@ if (array_intersect(['name', 'email', 'password', 'password_confirm'], array_key
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="../assets/css/smiski.css">
+    <link rel="stylesheet" href="../assets/css/smiski.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/smiski.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
 </head>
 <body>
@@ -283,18 +281,26 @@ if (array_intersect(['name', 'email', 'password', 'password_confirm'], array_key
                 <div class="field">
                     <label for="password">Password</label>
                     <div class="input-wrap">
-                        <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required minlength="8" maxlength="72" data-password-strength data-msg-password-weak="Password must meet the required security requirements." data-msg-maxlength="Password must meet the required security requirements." autocomplete="new-password" placeholder="••••••••">
+                        <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required minlength="8" maxlength="12" data-password-strength data-password-rules="#registrationPasswordRules" data-msg-password-weak="Password does not meet the security requirements." data-msg-maxlength="Password must not exceed 12 characters." autocomplete="new-password" placeholder="••••••••">
                         <button type="button" class="input-eye" onclick="togglePassword('password', 'toggleIcon')" title="Show or hide password" aria-label="Show or hide password">
                             <i id="toggleIcon" class="fa-solid fa-eye" aria-hidden="true"></i>
                         </button>
                     </div>
-                    <small class="field-hint">At least 8 characters, with at least one letter and one number.</small>
+                    <ul class="password-rules" id="registrationPasswordRules">
+                        <li data-rule="length"><i class="fa-regular fa-circle"></i> 8-12 characters</li>
+                        <li data-rule="uppercase"><i class="fa-regular fa-circle"></i> At least one uppercase letter</li>
+                        <li data-rule="lowercase"><i class="fa-regular fa-circle"></i> At least one lowercase letter</li>
+                        <li data-rule="number"><i class="fa-regular fa-circle"></i> At least one number</li>
+                        <li data-rule="symbol"><i class="fa-regular fa-circle"></i> At least one of ! @ # $ % ^ &amp; * _ -</li>
+                        <li data-rule="allowed"><i class="fa-regular fa-circle"></i> Only letters, numbers, and allowed symbols</li>
+                        <li data-rule="weak"><i class="fa-regular fa-circle"></i> Avoid common words, repeats, and sequences</li>
+                    </ul>
                     <?= fieldError($errors, 'password') ?>
                 </div>
                 <div class="field">
                     <label for="password_confirm">Confirm Password</label>
                     <div class="input-wrap">
-                        <input type="password" id="password_confirm" name="password_confirm" class="input<?= invalidClass($errors, 'password_confirm') ?>"<?= invalidAttr($errors, 'password_confirm') ?> required maxlength="72" data-msg-required="Please confirm your password." data-match="#password" autocomplete="new-password" placeholder="••••••••">
+                        <input type="password" id="password_confirm" name="password_confirm" class="input<?= invalidClass($errors, 'password_confirm') ?>"<?= invalidAttr($errors, 'password_confirm') ?> required maxlength="12" data-msg-required="Please confirm your password." data-match="#password" autocomplete="new-password" placeholder="••••••••">
                         <button type="button" class="input-eye" onclick="togglePassword('password_confirm', 'toggleIconConfirm')" title="Show or hide password" aria-label="Show or hide password">
                             <i id="toggleIconConfirm" class="fa-solid fa-eye" aria-hidden="true"></i>
                         </button>
@@ -468,7 +474,7 @@ document.getElementById('registerForm').addEventListener('submit', function (eve
 
 setRegistrationStep(registrationStep, false);
 </script>
-<script src="../assets/js/form-validation.js"></script>
+<script src="../assets/js/form-validation.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/form-validation.js') ?>"></script>
 <script src="../assets/js/ph-address.js"></script>
 <script src="../assets/js/theme-toggle.js"></script>
 

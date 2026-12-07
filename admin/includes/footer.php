@@ -13,6 +13,19 @@ requireAdminAccess();
 </div>
 <?php endif; ?>
 
+<div class="modal-overlay" id="appConfirmModal" role="alertdialog" aria-modal="true" aria-labelledby="appConfirmTitle" aria-describedby="appConfirmMessage">
+    <div class="modal-card app-confirm-card">
+        <div class="app-confirm-icon"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></div>
+        <h3 id="appConfirmTitle">Please confirm</h3>
+        <p id="appConfirmMessage" class="muted"></p>
+        <div class="app-confirm-actions">
+            <button type="button" class="btn btn-secondary" id="appConfirmCancel">Cancel</button>
+            <button type="button" class="btn btn-primary" id="appConfirmAccept">Continue</button>
+        </div>
+    </div>
+</div>
+
+<script src="../assets/js/confirm-dialog.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/confirm-dialog.js') ?>"></script>
 <script>
 function toggleSidebar() {
     const sidebar = document.getElementById('adminSidebar');

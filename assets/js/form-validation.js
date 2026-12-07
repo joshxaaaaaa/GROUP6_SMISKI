@@ -8,7 +8,7 @@
         phone: 'Please enter a valid phone number using numbers only. (7 to 15 digits)',
         phoneKey: 'Only numbers (0-9) are allowed.',
         passwordShort: 'Password must be at least 8 characters long.',
-        passwordWeak: 'Password must contain at least one letter and one number.',
+        passwordWeak: 'Use 8-12 characters with uppercase and lowercase letters, a number, and one of ! @ # $ % ^ & * _ -. Avoid common words and sequences.',
         mismatch: 'Passwords do not match. Please try again.',
         tooLong: 'Your message exceeds the maximum allowed character limit.',
         number: 'Please enter a valid number.',
@@ -21,6 +21,62 @@
     };
 
     var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    var COMMON_PASSWORD_PATTERNS = ['password', 'qwerty', 'qwer', 'asdf', 'zxcv', 'letmein', 'welcome', 'admin', 'iloveyou', 'smiski'];
+
+    function passwordHasWeakPattern(value) {
+        var lowercase = value.toLowerCase().replace(/[01345@$!]/g, function (character) {
+            return { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '@': 'a', '$': 's', '!': 'i' }[character];
+        });
+        if (COMMON_PASSWORD_PATTERNS.some(function (pattern) { return lowercase.indexOf(pattern) !== -1; })) return true;
+        if (/(.)\1{3}/i.test(value)) return true;
+
+        for (var index = 0; index <= value.length - 4; index++) {
+            var sequence = value.slice(index, index + 4).toLowerCase();
+            if (!/^(?:[a-z]{4}|[0-9]{4})$/.test(sequence)) continue;
+            var step = sequence.charCodeAt(1) - sequence.charCodeAt(0);
+            if (Math.abs(step) === 1
+                && sequence.charCodeAt(2) - sequence.charCodeAt(1) === step
+                && sequence.charCodeAt(3) - sequence.charCodeAt(2) === step) return true;
+        }
+        return false;
+    }
+
+    function passwordRuleState(value) {
+        return {
+            length: value.length >= 8 && value.length <= 12,
+            uppercase: /[A-Z]/.test(value),
+            lowercase: /[a-z]/.test(value),
+            number: /[0-9]/.test(value),
+            symbol: /[!@#$%^&*_-]/.test(value),
+            allowed: /^[A-Za-z0-9!@#$%^&*_-]*$/.test(value),
+            weak: value !== '' && !passwordHasWeakPattern(value)
+        };
+    }
+
+    function setupPasswordRules(el) {
+        var selector = el.dataset.passwordRules;
+        if (!selector || el._fvPasswordRules) return;
+        var list = document.querySelector(selector);
+        if (!list) return;
+
+        el._fvPasswordRules = true;
+        var update = function () {
+            var state = passwordRuleState(el.value);
+            var current = el.dataset.notMatch ? document.querySelector(el.dataset.notMatch) : null;
+            state.different = el.value !== '' && (!current || el.value !== current.value);
+            Array.prototype.forEach.call(list.querySelectorAll('li[data-rule]'), function (item) {
+                var met = !!state[item.dataset.rule];
+                item.classList.toggle('met', met);
+                var icon = item.querySelector('i');
+                if (icon) icon.className = met ? 'fa-solid fa-circle-check' : 'fa-regular fa-circle';
+            });
+        };
+
+        el.addEventListener('input', update);
+        var current = el.dataset.notMatch ? document.querySelector(el.dataset.notMatch) : null;
+        if (current) current.addEventListener('input', update);
+        update();
+    }
 
     function isCheckable(el) { return el.type === 'checkbox' || el.type === 'radio'; }
 
@@ -153,8 +209,12 @@
             return 'This field must not exceed ' + maxLen + ' characters.';
         }
 
-        if (el.dataset.passwordStrength !== undefined && (!/[A-Za-z]/.test(value) || !/[0-9]/.test(value))) {
-            return el.dataset.msgPasswordWeak || MSG.passwordWeak;
+        if (el.dataset.passwordStrength !== undefined) {
+            var passwordRules = passwordRuleState(value);
+            if (!passwordRules.length || !passwordRules.uppercase || !passwordRules.lowercase
+                || !passwordRules.number || !passwordRules.symbol || !passwordRules.allowed || !passwordRules.weak) {
+                return el.dataset.msgPasswordWeak || MSG.passwordWeak;
+            }
         }
 
         if (el.dataset.after) {
@@ -285,6 +345,7 @@
 
         fields(form).forEach(function (el) {
             if (el.dataset.phoneInput !== undefined) setupPhone(el);
+            if (el.dataset.passwordStrength !== undefined) setupPasswordRules(el);
             if (el.tagName === 'TEXTAREA' && el.dataset.counter !== undefined) setupCounter(el);
 
             var evt = (el.tagName === 'SELECT' || el.type === 'file' || isCheckable(el)) ? 'change' : 'input';

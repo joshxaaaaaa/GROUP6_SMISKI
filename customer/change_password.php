@@ -118,14 +118,18 @@ require_once __DIR__ . '/includes/header.php';
             <div class="field">
                 <label for="new_password">New password</label>
                 <div class="input-wrap">
-                    <input type="password" id="new_password" name="new_password" required minlength="8" maxlength="72" data-password-strength data-not-match="#current_password" autocomplete="new-password" aria-describedby="passwordRules" class="input<?= invalidClass($errors, 'new_password') ?>"<?= invalidAttr($errors, 'new_password') ?>>
+                    <input type="password" id="new_password" name="new_password" required minlength="8" maxlength="12" data-password-strength data-password-rules="#passwordRules" data-not-match="#current_password" data-msg-password-weak="Password does not meet the security requirements." data-msg-maxlength="Password must not exceed 12 characters." autocomplete="new-password" aria-describedby="passwordRules" class="input<?= invalidClass($errors, 'new_password') ?>"<?= invalidAttr($errors, 'new_password') ?>>
                     <button type="button" class="input-eye" onclick="togglePassword('new_password', 'newIcon')" title="Show or hide password" aria-label="Show or hide password"><i id="newIcon" class="fa-solid fa-eye"></i></button>
                 </div>
                 <?= fieldError($errors, 'new_password') ?>
                 <ul class="password-rules" id="passwordRules">
-                    <li data-rule="length"><i class="fa-regular fa-circle"></i> At least 8 characters</li>
-                    <li data-rule="letter"><i class="fa-regular fa-circle"></i> At least one letter</li>
+                    <li data-rule="length"><i class="fa-regular fa-circle"></i> 8-12 characters</li>
+                    <li data-rule="uppercase"><i class="fa-regular fa-circle"></i> At least one uppercase letter</li>
+                    <li data-rule="lowercase"><i class="fa-regular fa-circle"></i> At least one lowercase letter</li>
                     <li data-rule="number"><i class="fa-regular fa-circle"></i> At least one number</li>
+                    <li data-rule="symbol"><i class="fa-regular fa-circle"></i> At least one of ! @ # $ % ^ &amp; * _ -</li>
+                    <li data-rule="allowed"><i class="fa-regular fa-circle"></i> Only letters, numbers, and allowed symbols</li>
+                    <li data-rule="weak"><i class="fa-regular fa-circle"></i> Avoid common words, repeats, and sequences</li>
                     <li data-rule="different"><i class="fa-regular fa-circle"></i> Different from your current password</li>
                 </ul>
             </div>
@@ -133,7 +137,7 @@ require_once __DIR__ . '/includes/header.php';
             <div class="field">
                 <label for="confirm_password">Confirm new password</label>
                 <div class="input-wrap">
-                    <input type="password" id="confirm_password" name="confirm_password" required maxlength="72" data-match="#new_password" autocomplete="new-password" class="input<?= invalidClass($errors, 'confirm_password') ?>"<?= invalidAttr($errors, 'confirm_password') ?>>
+                    <input type="password" id="confirm_password" name="confirm_password" required maxlength="12" data-match="#new_password" autocomplete="new-password" class="input<?= invalidClass($errors, 'confirm_password') ?>"<?= invalidAttr($errors, 'confirm_password') ?>>
                     <button type="button" class="input-eye" onclick="togglePassword('confirm_password', 'confirmIcon')" title="Show or hide password" aria-label="Show or hide password"><i id="confirmIcon" class="fa-solid fa-eye"></i></button>
                 </div>
                 <?= fieldError($errors, 'confirm_password') ?>
@@ -164,26 +168,6 @@ function togglePassword(inputId, iconId) {
     }
 }
 
-(function () {
-    const current = document.getElementById('current_password');
-    const next = document.getElementById('new_password');
-    const rules = {
-        length: value => value.length >= 8,
-        letter: value => /[A-Za-z]/.test(value),
-        number: value => /[0-9]/.test(value),
-        different: value => value !== '' && value !== current.value
-    };
-    function updateRules() {
-        document.querySelectorAll('#passwordRules li').forEach(item => {
-            const met = rules[item.dataset.rule](next.value);
-            item.classList.toggle('met', met);
-            item.querySelector('i').className = met ? 'fa-solid fa-circle-check' : 'fa-regular fa-circle';
-        });
-    }
-    next.addEventListener('input', updateRules);
-    current.addEventListener('input', updateRules);
-    updateRules();
-})();
 </script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>

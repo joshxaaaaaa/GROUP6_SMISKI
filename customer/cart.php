@@ -233,7 +233,7 @@ if (!empty($_SESSION['cart'])) {
     $db = getDB();
     $productIds = array_keys($_SESSION['cart']);
     $inClause = implode(',', array_fill(0, count($productIds), '?'));
-    $stmt = $db->prepare("SELECT * FROM products WHERE id IN ($inClause)");
+    $stmt = $db->prepare("SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id IN ($inClause)");
     $stmt->execute($productIds);
     $products = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -265,12 +265,22 @@ if (!empty($_SESSION['cart'])) {
             'name' => $p['name'],
             'price' => $p['price'],
             'stock' => $p['stock_quantity'] ?? 0,
+            'category_name' => $p['category_name'] ?? '',
             'quantity' => $qty,
             'subtotal' => $itemSubtotal,
             'issue' => $issue
         ];
     }
 }
+
+$cartPieceCount = getSmiskiCartPieceCount($cartItems);
+$shippingRegionCode = '';
+if (isCustomerLoggedIn()) {
+    $regionStmt = getDB()->prepare("SELECT region_code FROM users WHERE id = ? AND role = 'customer'");
+    $regionStmt->execute([(int)$_SESSION['user_id']]);
+    $shippingRegionCode = (string)($regionStmt->fetchColumn() ?: '');
+}
+$shippingEstimate = getSmiskiShippingCost($cartPieceCount, $shippingRegionCode);
 
 if (file_exists('includes/header.php')) {
     include 'includes/header.php';
@@ -354,7 +364,7 @@ if (file_exists('includes/header.php')) {
                         <div class="ci-sub">₱<?= number_format($item['subtotal'], 2) ?></div>
 
                         <div class="ci-rm">
-                            <a href="cart.php?action=remove&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" onclick="return confirm('Remove this item from your cart?')" class="icon-btn" title="Remove item" aria-label="Remove <?= htmlspecialchars($item['name']) ?>">
+                            <a href="cart.php?action=remove&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" data-confirm="Remove this item from your cart?" class="icon-btn" title="Remove item" aria-label="Remove <?= htmlspecialchars($item['name']) ?>">
                                 <i class="fa-solid fa-trash-can"></i>
                             </a>
                         </div>
@@ -370,8 +380,13 @@ if (file_exists('includes/header.php')) {
                     <span class="amt">₱<?= number_format($subtotal, 2) ?></span>
                 </div>
 
+                <div class="sum-line">
+                    <span>Shipping estimate (<?= $cartPieceCount ?> pc<?= $cartPieceCount === 1 ? '' : 's' ?>)</span>
+                    <b><?= $shippingEstimate === null ? 'Set region at checkout' : '₱' . number_format($shippingEstimate, 2) ?></b>
+                </div>
+
                 <p class="muted" style="font-size: .84rem; margin: .9rem 0 1.4rem;">
-                    Tax, your Loyal Customer Discount (if eligible), and shipping are finalized at checkout.
+                    The estimate uses your saved delivery region. Shipping and any eligible discount are finalized at checkout.
                 </p>
 
                 <?php if (function_exists('isAdminLoggedIn') && isAdminLoggedIn()): ?>

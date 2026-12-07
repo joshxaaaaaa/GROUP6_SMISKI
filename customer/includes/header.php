@@ -40,7 +40,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="../assets/css/smiski.css">
+    <link rel="stylesheet" href="../assets/css/smiski.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/smiski.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
     <?php if ($smisWidgetEnabled): ?>
     <link rel="stylesheet" href="../assets/css/smis-chat.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/smis-chat.css') ?>">
@@ -253,6 +253,18 @@ if ($globalFlashSuccess !== '' || $globalFlashError !== ''):
 </div>
 <?php endif; ?>
 
+<div class="modal-overlay" id="appConfirmModal" role="alertdialog" aria-modal="true" aria-labelledby="appConfirmTitle" aria-describedby="appConfirmMessage">
+    <div class="modal-card app-confirm-card">
+        <div class="app-confirm-icon"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></div>
+        <h3 id="appConfirmTitle">Please confirm</h3>
+        <p id="appConfirmMessage" class="muted"></p>
+        <div class="app-confirm-actions">
+            <button type="button" class="btn btn-secondary" id="appConfirmCancel">Cancel</button>
+            <button type="button" class="btn btn-primary" id="appConfirmAccept">Continue</button>
+        </div>
+    </div>
+</div>
+
 <div id="cartToast" role="status" aria-live="polite">
     <div id="cartToastIcon">
         <i class="fa-solid fa-check"></i>
@@ -263,7 +275,8 @@ if ($globalFlashSuccess !== '' || $globalFlashError !== ''):
     </div>
 </div>
 
-<script src="../assets/js/form-validation.js"></script>
+<script src="../assets/js/form-validation.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/form-validation.js') ?>"></script>
+<script src="../assets/js/confirm-dialog.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/confirm-dialog.js') ?>"></script>
 <script src="../assets/js/saved-list.js"></script>
 <script src="../assets/js/theme-toggle.js"></script>
 <script>

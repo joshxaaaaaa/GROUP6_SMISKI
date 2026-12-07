@@ -350,7 +350,7 @@ require_once __DIR__ . '/includes/header.php';
                                 <div class="row-actions">
                                     <button type="button" class="btn btn-secondary btn-sm" onclick='openReviewModal(<?= jsonAttr($details) ?>)'><i class="fa-solid fa-eye"></i> View</button>
                                     <?php if ($displayStatus === 'removed'): ?>
-                                        <form method="POST" onsubmit="return confirm('Restore this review with its previous status?')">
+                                        <form method="POST" data-confirm="Restore this review with its previous status?">
                                             <?= csrfField() ?>
                                             <input type="hidden" name="action" value="restore">
                                             <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
@@ -368,7 +368,7 @@ require_once __DIR__ . '/includes/header.php';
                                             </form>
                                         <?php endif; ?>
                                         <?php if ($r['status'] !== 'rejected'): ?>
-                                            <form method="POST" onsubmit="return confirm('Reject this review? It will not be shown on the product page.')">
+                                            <form method="POST" data-confirm="Reject this review? It will not be shown on the product page.">
                                                 <?= csrfField() ?>
                                                 <input type="hidden" name="action" value="reject">
                                                 <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
@@ -377,7 +377,7 @@ require_once __DIR__ . '/includes/header.php';
                                             </form>
                                         <?php endif; ?>
                                         <?php if ($r['status'] !== 'hidden'): ?>
-                                            <form method="POST" onsubmit="return confirm('Hide this review from the product page?')">
+                                            <form method="POST" data-confirm="Hide this review from the product page?">
                                                 <?= csrfField() ?>
                                                 <input type="hidden" name="action" value="hide">
                                                 <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
@@ -385,7 +385,7 @@ require_once __DIR__ . '/includes/header.php';
                                                 <button type="submit" class="btn btn-secondary btn-sm"><i class="fa-solid fa-eye-slash"></i> Hide</button>
                                             </form>
                                         <?php endif; ?>
-                                        <form method="POST" onsubmit="return confirm('Remove this review? It will be kept in the records and can be restored later.')">
+                                        <form method="POST" data-confirm="Remove this review? It will be kept in the records and can be restored later.">
                                             <?= csrfField() ?>
                                             <input type="hidden" name="action" value="remove">
                                             <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
