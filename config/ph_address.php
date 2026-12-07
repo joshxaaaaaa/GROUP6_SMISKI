@@ -325,11 +325,11 @@ function renderPhAddressFields(array $address, array $errors, array $opts = []):
     $html = '<div class="ph-address" data-ph-address>';
     if ($legacy !== '' && !phAddressIsStructured($address)) {
         $html .= '<div class="field-hint ph-address-legacy" data-ph-legacy style="margin:0 0 .9rem;">'
-            . '<i class="fa-solid fa-circle-info"></i> Saved address: <span data-ph-legacy-text>' . $e($legacy) . '</span>. '
+            . '<i class="fa-solid fa-circle-info" aria-hidden="true"></i> Saved address: <span data-ph-legacy-text>' . $e($legacy) . '</span>. '
             . 'Please choose your location from the lists below.</div>';
     } else {
         $html .= '<div class="field-hint ph-address-legacy" data-ph-legacy style="margin:0 0 .9rem; display:none;">'
-            . '<i class="fa-solid fa-circle-info"></i> Saved address: <span data-ph-legacy-text></span>. '
+            . '<i class="fa-solid fa-circle-info" aria-hidden="true"></i> Saved address: <span data-ph-legacy-text></span>. '
             . 'Please choose the location from the lists below.</div>';
     }
     $html .= '<div class="field-row">'

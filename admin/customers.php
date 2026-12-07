@@ -5,10 +5,7 @@ ini_set('display_errors', 0);
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/ph_address.php';
 
-if (!isAdminLoggedIn()) {
-    header("Location: login.php");
-    exit;
-}
+requireAdminAccess();
 
 $db = getDB();
 $message = getFlash('success');

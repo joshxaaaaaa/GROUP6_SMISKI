@@ -3,10 +3,7 @@ require_once __DIR__ . '/../config/db.php';
 
 $confirmed = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['confirm_logout'] ?? '') === '1';
 
-if (!isAdminLoggedIn()) {
-    header("Location: login.php");
-    exit;
-}
+requireAdminAccess();
 
 if (!$confirmed) {
     $cancelUrl = 'index.php';

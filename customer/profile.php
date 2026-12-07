@@ -18,7 +18,7 @@ $db = getDB();
 $customerId = (int)$_SESSION['user_id'];
 
 function loadCustomerAccount(PDO $db, $customerId) {
-    $stmt = $db->prepare("SELECT id, full_name, email, phone, address, street_address, region_code, region_name, province_code, province_name, city_code, city_name, barangay_code, barangay_name, status, created_at, updated_at FROM users WHERE id = ? AND role = 'customer'");
+    $stmt = $db->prepare("SELECT id, full_name, email, phone, address, profile_picture, street_address, region_code, region_name, province_code, province_name, city_code, city_name, barangay_code, barangay_name, status, created_at, updated_at FROM users WHERE id = ? AND role = 'customer'");
     $stmt->execute([$customerId]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     return $row ?: null;
@@ -39,71 +39,167 @@ $errors = [];
 $old = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $v = new Validator($_POST);
-    $name = $v->personName('full_name');
-    $email = $v->email('email');
-    $phone = $v->phone('phone');
-    $phAddress = validatePhAddress($v, $_POST);
-    $address = $phAddress['full'];
-    $old = ['full_name' => $name, 'email' => $email, 'phone' => $phone] + array_intersect_key($phAddress, phAddressBlank());
-
-    $emailChanged = !$v->hasError('email') && $email !== strtolower($account['email']);
-    if ($emailChanged) {
-        $dup = $db->prepare("SELECT id FROM users WHERE email = ? AND id <> ?");
-        $dup->execute([$email, $customerId]);
-        if ($dup->fetch()) {
-            $v->addError('email', MSG_EMAIL_TAKEN);
+    if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
+        $formError = MSG_SESSION_EXPIRED;
+        http_response_code(403);
+        if (isAjaxRequest()) {
+            jsonResponse(403, ['success' => false, 'message' => $formError]);
         }
-        $currentPassword = $v->loginPassword('current_password');
-        if (!$v->hasError('current_password')) {
-            $hashStmt = $db->prepare("SELECT password FROM users WHERE id = ? AND role = 'customer'");
-            $hashStmt->execute([$customerId]);
-            if (!password_verify($currentPassword, (string)$hashStmt->fetchColumn())) {
-                $v->addError('current_password', MSG_CURRENT_PASSWORD);
-            }
-        }
-    }
-
-    $errors = $v->errors();
-    if ($errors) {
-        $formError = 'Your profile was not updated. ' . MSG_FORM_ERRORS;
-        http_response_code(422);
-    } elseif ($name === $account['full_name'] && !$emailChanged && $phone === (string)$account['phone'] && $address === (string)$account['address']
-        && phAddressColumns($phAddress) === phAddressColumns(phAddressFromRow($account))) {
-        setFlash('success', 'No changes were made to your profile.');
-        header("Location: profile.php", true, 303);
-        exit;
     } else {
-        try {
-            $db->beginTransaction();
-            $addressColumns = phAddressColumns($phAddress);
-            $addressSet = implode(', ', array_map(function ($column) { return $column . ' = ?'; }, array_keys($addressColumns)));
-            $update = $db->prepare("UPDATE users SET full_name = ?, email = ?, phone = ?, address = ?, $addressSet WHERE id = ? AND role = 'customer'");
-            $update->execute(array_merge([$name, $email, $phone, $address], array_values($addressColumns), [$customerId]));
-            if ($emailChanged) {
-                $db->prepare("UPDATE contact_messages SET email = ? WHERE email = ?")->execute([$email, $account['email']]);
-            }
-            $db->commit();
+        $action = (string)($_POST['action'] ?? 'update_profile');
 
-            $_SESSION['user_name'] = $name;
-            $_SESSION['user_email'] = $email;
-            $_SESSION['user_phone'] = $phone;
-            $_SESSION['user_address'] = $address;
-            logActivity($customerId, 'PROFILE_UPDATED', 'Customer updated profile' . ($emailChanged ? ' (email changed to ' . $email . ')' : ''));
-            setFlash('success', 'Your profile has been updated successfully.');
-            header("Location: profile.php", true, 303);
-            exit;
-        } catch (PDOException $e) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
-            if ($e->getCode() === '23000') {
-                $errors['email'] = MSG_EMAIL_TAKEN;
-                $formError = 'Your profile was not updated. ' . MSG_EMAIL_TAKEN;
-                http_response_code(409);
+        if ($action === 'upload_profile_picture') {
+            $allowedTypes = [
+                'image/jpeg' => 'jpg',
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+            ];
+            $image = checkImageUpload('profile_picture', $allowedTypes, 5242880, true);
+            if ($image['error'] !== null) {
+                $errors['profile_picture'] = $image['error'];
+                $formError = 'Your profile picture was not updated. ' . MSG_FORM_ERRORS;
+                http_response_code(422);
+                if (isAjaxRequest()) {
+                    jsonResponse(422, ['success' => false, 'message' => $image['error']]);
+                }
             } else {
-                $formError = 'Your profile was not updated. ' . safeErrorMessage($e, 'Profile update failed');
+                $newPath = null;
+                try {
+                    $newPath = storeCheckedUpload($image, 'profile-pictures', 'avatar_' . $customerId);
+                    $update = $db->prepare("UPDATE users SET profile_picture = ? WHERE id = ? AND role = 'customer'");
+                    $update->execute([$newPath, $customerId]);
+                    if ($update->rowCount() !== 1) {
+                        throw new RuntimeException('Profile picture update did not affect the authenticated customer.');
+                    }
+                    $oldPath = (string)($account['profile_picture'] ?? '');
+                    if ($oldPath !== '' && strpos($oldPath, 'assets/uploads/profile-pictures/') === 0 && strpos($oldPath, '..') === false) {
+                        $oldAbsolute = __DIR__ . '/../' . $oldPath;
+                        if (is_file($oldAbsolute)) {
+                            @unlink($oldAbsolute);
+                        }
+                    }
+                    $_SESSION['user_profile_picture'] = $newPath;
+                    if (isAjaxRequest()) {
+                        jsonResponse(200, [
+                            'success' => true,
+                            'message' => 'Your profile picture has been updated successfully.',
+                            'image_url' => '../' . $newPath,
+                        ]);
+                    }
+                    setFlash('success', 'Your profile picture has been updated successfully.');
+                    header("Location: profile.php", true, 303);
+                    exit;
+                } catch (Exception $e) {
+                    if ($newPath !== null) {
+                        deleteStoredUpload($newPath);
+                    }
+                    $formError = 'Your profile picture was not updated. ' . safeErrorMessage($e, 'Profile picture upload failed');
+                    http_response_code(500);
+                    if (isAjaxRequest()) {
+                        jsonResponse(500, ['success' => false, 'message' => $formError]);
+                    }
+                }
+            }
+        } elseif ($action === 'remove_profile_picture') {
+            try {
+                $oldPath = (string)($account['profile_picture'] ?? '');
+                $update = $db->prepare("UPDATE users SET profile_picture = NULL WHERE id = ? AND role = 'customer'");
+                $update->execute([$customerId]);
+                if ($update->rowCount() !== 1) {
+                    throw new RuntimeException('Profile picture removal did not affect the authenticated customer.');
+                }
+                if ($oldPath !== '' && strpos($oldPath, 'assets/uploads/profile-pictures/') === 0 && strpos($oldPath, '..') === false) {
+                    $oldAbsolute = __DIR__ . '/../' . $oldPath;
+                    if (is_file($oldAbsolute)) {
+                        @unlink($oldAbsolute);
+                    }
+                }
+                $_SESSION['user_profile_picture'] = '';
+                if (isAjaxRequest()) {
+                    jsonResponse(200, [
+                        'success' => true,
+                        'message' => 'Your profile picture has been removed.',
+                        'image_url' => null,
+                    ]);
+                }
+                setFlash('success', 'Your profile picture has been removed.');
+                header("Location: profile.php", true, 303);
+                exit;
+            } catch (Exception $e) {
+                $formError = 'Your profile picture was not removed. ' . safeErrorMessage($e, 'Profile picture removal failed');
                 http_response_code(500);
+                if (isAjaxRequest()) {
+                    jsonResponse(500, ['success' => false, 'message' => $formError]);
+                }
+            }
+        } elseif ($action === 'update_profile') {
+            $v = new Validator($_POST);
+            $name = $v->personName('full_name');
+            $email = $v->email('email');
+            $phone = $v->phone('phone');
+            $phAddress = validatePhAddress($v, $_POST);
+            $address = $phAddress['full'];
+            $old = ['full_name' => $name, 'email' => $email, 'phone' => $phone] + array_intersect_key($phAddress, phAddressBlank());
+
+            $emailChanged = !$v->hasError('email') && $email !== strtolower($account['email']);
+            if ($emailChanged) {
+                $dup = $db->prepare("SELECT id FROM users WHERE email = ? AND id <> ?");
+                $dup->execute([$email, $customerId]);
+                if ($dup->fetch()) {
+                    $v->addError('email', MSG_EMAIL_TAKEN);
+                }
+                $currentPassword = $v->loginPassword('current_password');
+                if (!$v->hasError('current_password')) {
+                    $hashStmt = $db->prepare("SELECT password FROM users WHERE id = ? AND role = 'customer'");
+                    $hashStmt->execute([$customerId]);
+                    if (!password_verify($currentPassword, (string)$hashStmt->fetchColumn())) {
+                        $v->addError('current_password', MSG_CURRENT_PASSWORD);
+                    }
+                }
+            }
+
+            $errors = $v->errors();
+            if ($errors) {
+                $formError = 'Your profile was not updated. ' . MSG_FORM_ERRORS;
+                http_response_code(422);
+            } elseif ($name === $account['full_name'] && !$emailChanged && $phone === (string)$account['phone'] && $address === (string)$account['address']
+                && phAddressColumns($phAddress) === phAddressColumns(phAddressFromRow($account))) {
+                setFlash('success', 'No changes were made to your profile.');
+                header("Location: profile.php", true, 303);
+                exit;
+            } else {
+                try {
+                    $db->beginTransaction();
+                    $addressColumns = phAddressColumns($phAddress);
+                    $addressSet = implode(', ', array_map(function ($column) { return $column . ' = ?'; }, array_keys($addressColumns)));
+                    $update = $db->prepare("UPDATE users SET full_name = ?, email = ?, phone = ?, address = ?, $addressSet WHERE id = ? AND role = 'customer'");
+                    $update->execute(array_merge([$name, $email, $phone, $address], array_values($addressColumns), [$customerId]));
+                    if ($emailChanged) {
+                        $db->prepare("UPDATE contact_messages SET email = ? WHERE user_id = ?")->execute([$email, $customerId]);
+                    }
+                    $db->commit();
+
+                    $_SESSION['user_name'] = $name;
+                    $_SESSION['user_email'] = $email;
+                    $_SESSION['user_phone'] = $phone;
+                    $_SESSION['user_address'] = $address;
+                    logActivity($customerId, 'PROFILE_UPDATED', 'Customer updated profile' . ($emailChanged ? ' (email changed to ' . $email . ')' : ''));
+                    setFlash('success', 'Your profile has been updated successfully.');
+                    header("Location: profile.php", true, 303);
+                    exit;
+                } catch (PDOException $e) {
+                    if ($db->inTransaction()) {
+                        $db->rollBack();
+                    }
+                    if ($e->getCode() === '23000') {
+                        $errors['email'] = MSG_EMAIL_TAKEN;
+                        $formError = 'Your profile was not updated. ' . MSG_EMAIL_TAKEN;
+                        http_response_code(409);
+                    } else {
+                        $formError = 'Your profile was not updated. ' . safeErrorMessage($e, 'Profile update failed');
+                        http_response_code(500);
+                    }
+                }
             }
         }
     }
@@ -126,6 +222,14 @@ try {
 $form = $old ?: ['full_name' => $account['full_name'], 'email' => $account['email'], 'phone' => $account['phone']] + phAddressFromRow($account);
 $memberSince = date('F j, Y', strtotime($account['created_at']));
 $lastUpdated = !empty($account['updated_at']) ? date('M j, Y g:i A', strtotime($account['updated_at'])) : null;
+$profilePictureUrl = null;
+$storedProfilePicture = (string)($account['profile_picture'] ?? '');
+if ($storedProfilePicture !== '' && strpos($storedProfilePicture, 'assets/uploads/profile-pictures/') === 0 && strpos($storedProfilePicture, '..') === false) {
+    $profileAbsolute = __DIR__ . '/../' . $storedProfilePicture;
+    if (is_file($profileAbsolute)) {
+        $profilePictureUrl = '../' . $storedProfilePicture;
+    }
+}
 
 require_once __DIR__ . '/includes/header.php';
 ?>
@@ -146,7 +250,13 @@ require_once __DIR__ . '/includes/header.php';
 
         <section class="card">
             <div class="account-id">
-                <div class="account-avatar"><i class="fa-solid fa-user"></i></div>
+                <button type="button" class="account-avatar account-avatar-button" id="openProfilePicture" aria-label="Open profile picture settings" aria-haspopup="dialog" aria-controls="profilePictureModal" title="Change profile picture">
+                    <?php if ($profilePictureUrl): ?>
+                        <img src="<?= htmlspecialchars($profilePictureUrl) ?>" alt="">
+                    <?php else: ?>
+                        <i class="fa-solid fa-camera"></i>
+                    <?php endif; ?>
+                </button>
                 <div style="min-width: 0;">
                     <h3><?= htmlspecialchars($account['full_name']) ?></h3>
                     <div class="faint" style="font-size: .86rem; word-break: break-all;"><?= htmlspecialchars($account['email']) ?></div>
@@ -178,6 +288,7 @@ require_once __DIR__ . '/includes/header.php';
 
             <form method="POST" action="profile.php" id="profileForm">
                 <?= csrfField() ?>
+                <input type="hidden" name="action" value="update_profile">
                 <div class="field">
                     <label for="full_name">Full name</label>
                     <input type="text" id="full_name" name="full_name" required minlength="2" maxlength="100" autocomplete="name" value="<?= oldValue($form, 'full_name') ?>" class="input<?= invalidClass($errors, 'full_name') ?>"<?= invalidAttr($errors, 'full_name') ?>>
@@ -226,8 +337,355 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
+<div class="modal-overlay profile-picture-overlay" id="profilePictureModal" role="dialog" aria-modal="true" aria-labelledby="profilePictureTitle" aria-describedby="profilePictureDescription">
+    <section class="modal-card profile-picture-modal">
+        <button type="button" class="modal-close profile-picture-close" id="profilePictureClose" aria-label="Close profile picture dialog">&times;</button>
+        <header class="profile-picture-header">
+            <h2 id="profilePictureTitle">Profile picture</h2>
+            <p id="profilePictureDescription">Choose a photo that helps people recognize your account.</p>
+        </header>
+
+        <div class="profile-picture-preview-wrap">
+            <div class="profile-picture-preview" id="profilePicturePreview">
+                <?php if ($profilePictureUrl): ?>
+                    <img src="<?= htmlspecialchars($profilePictureUrl) ?>" alt="<?= htmlspecialchars($account['full_name']) ?> profile picture">
+                <?php else: ?>
+                    <i class="fa-solid fa-camera" aria-hidden="true"></i>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <form method="POST" action="profile.php" enctype="multipart/form-data" class="profile-picture-form" id="profilePictureUploadForm">
+            <?= csrfField() ?>
+            <input type="hidden" name="action" value="upload_profile_picture">
+            <input type="file" id="profile_picture" name="profile_picture" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" required hidden>
+            <button type="button" class="btn btn-secondary profile-picture-upload" id="profilePictureChoose">
+                <i class="fa-solid fa-upload" aria-hidden="true"></i>
+                <span><?= $profilePictureUrl ? 'Change Photo' : 'Upload Photo' ?></span>
+            </button>
+            <p class="profile-picture-filename" id="profilePictureFilename" aria-live="polite">No new photo selected</p>
+            <p class="profile-picture-requirements">JPEG, PNG, or WebP. Maximum 5 MB.</p>
+            <div class="profile-picture-status" id="profilePictureStatus" role="status" aria-live="polite"><?= isset($errors['profile_picture']) ? htmlspecialchars($errors['profile_picture']) : '' ?></div>
+
+            <div class="profile-picture-actions">
+                <button type="submit" class="btn btn-primary" id="profilePictureSave" disabled>
+                    <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> <span id="profilePictureSaveLabel">Save Changes</span>
+                </button>
+                <button type="button" class="btn btn-secondary" id="profilePictureCancel">Cancel</button>
+            </div>
+        </form>
+
+        <form method="POST" action="profile.php" id="removeProfilePictureForm" class="profile-picture-remove-form">
+            <?= csrfField() ?>
+            <input type="hidden" name="action" value="remove_profile_picture">
+            <button type="submit" class="profile-picture-remove" id="profilePictureRemove"<?= $profilePictureUrl ? '' : ' hidden' ?>>
+                Remove Photo
+            </button>
+        </form>
+    </section>
+</div>
+
 <script src="../assets/js/ph-address.js"></script>
 <script>
+const profilePictureInput = document.getElementById('profile_picture');
+const profilePicturePreview = document.getElementById('profilePicturePreview');
+const profilePictureSave = document.getElementById('profilePictureSave');
+const profilePictureSaveLabel = document.getElementById('profilePictureSaveLabel');
+const profilePictureModal = document.getElementById('profilePictureModal');
+const openProfilePicture = document.getElementById('openProfilePicture');
+const profilePictureChoose = document.getElementById('profilePictureChoose');
+const profilePictureChooseLabel = profilePictureChoose ? profilePictureChoose.querySelector('span') : null;
+const profilePictureFilename = document.getElementById('profilePictureFilename');
+const profilePictureStatus = document.getElementById('profilePictureStatus');
+const profilePictureClose = document.getElementById('profilePictureClose');
+const profilePictureCancel = document.getElementById('profilePictureCancel');
+const profilePictureRemoveForm = document.getElementById('removeProfilePictureForm');
+const profilePictureRemove = document.getElementById('profilePictureRemove');
+const profilePictureUploadForm = document.getElementById('profilePictureUploadForm');
+const navAccountToggle = document.getElementById('navAccountToggle');
+const profileAvatar = document.getElementById('openProfilePicture');
+let currentProfilePictureUrl = <?= json_encode($profilePictureUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+let profilePictureReturnFocus = null;
+let profilePictureProcessing = false;
+let selectedProfilePictureIsValid = false;
+
+function openProfilePictureModal() {
+    if (!profilePictureModal) return;
+    profilePictureReturnFocus = document.activeElement;
+    resetProfilePictureSelection();
+    profilePictureModal.classList.add('active');
+    document.body.style.overflow = 'hidden';
+    if (profilePictureClose) setTimeout(function () { profilePictureClose.focus(); }, 30);
+}
+
+function closeProfilePictureModal() {
+    if (!profilePictureModal || profilePictureProcessing) return;
+    resetProfilePictureSelection();
+    setProfilePictureStatus('', '');
+    profilePictureModal.classList.remove('active');
+    document.body.style.overflow = '';
+    if (profilePictureReturnFocus && typeof profilePictureReturnFocus.focus === 'function') {
+        profilePictureReturnFocus.focus();
+    }
+}
+
+function setProfilePictureStatus(message, state) {
+    if (!profilePictureStatus) return;
+    profilePictureStatus.textContent = message;
+    if (state) profilePictureStatus.dataset.state = state;
+    else delete profilePictureStatus.dataset.state;
+}
+
+function renderProfilePicturePreview(url) {
+    if (!profilePicturePreview) return;
+    profilePicturePreview.replaceChildren();
+    if (url) {
+        const image = document.createElement('img');
+        image.src = url;
+        image.alt = 'Profile picture preview';
+        profilePicturePreview.appendChild(image);
+    } else {
+        const camera = document.createElement('i');
+        camera.className = 'fa-solid fa-camera';
+        camera.setAttribute('aria-hidden', 'true');
+        profilePicturePreview.appendChild(camera);
+    }
+}
+
+function updateProfilePictureDisplays(url) {
+    currentProfilePictureUrl = url;
+    renderProfilePicturePreview(url);
+    if (profileAvatar) {
+        profileAvatar.replaceChildren();
+        if (url) {
+            const image = document.createElement('img');
+            image.src = url;
+            image.alt = '';
+            profileAvatar.appendChild(image);
+        } else {
+            const camera = document.createElement('i');
+            camera.className = 'fa-solid fa-camera';
+            camera.setAttribute('aria-hidden', 'true');
+            profileAvatar.appendChild(camera);
+        }
+    }
+    if (navAccountToggle) {
+        const label = navAccountToggle.querySelector('.nav-account-label');
+        const currentImage = navAccountToggle.querySelector('.nav-account-avatar');
+        const currentIcon = navAccountToggle.querySelector('.nav-account-icon');
+        if (currentImage) currentImage.remove();
+        if (currentIcon) currentIcon.remove();
+        if (url) {
+            const image = document.createElement('img');
+            image.src = url;
+            image.alt = '';
+            image.className = 'nav-account-avatar';
+            image.setAttribute('aria-hidden', 'true');
+            navAccountToggle.insertBefore(image, label);
+        } else {
+            const icon = document.createElement('i');
+            icon.className = 'fa-solid fa-user nav-account-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            navAccountToggle.insertBefore(icon, label);
+        }
+    }
+    if (profilePictureRemove) profilePictureRemove.hidden = !url;
+    if (profilePictureChooseLabel) profilePictureChooseLabel.textContent = url ? 'Change Photo' : 'Upload Photo';
+}
+
+function syncProfilePictureSaveState() {
+    if (profilePictureSave) profilePictureSave.disabled = profilePictureProcessing || !selectedProfilePictureIsValid;
+}
+
+function resetProfilePictureSelection() {
+    if (profilePictureInput) profilePictureInput.value = '';
+    selectedProfilePictureIsValid = false;
+    if (profilePictureFilename) profilePictureFilename.textContent = 'No new photo selected';
+    renderProfilePicturePreview(currentProfilePictureUrl);
+    syncProfilePictureSaveState();
+}
+
+function setProfilePictureProcessing(processing, operation) {
+    profilePictureProcessing = processing;
+    profilePictureModal.setAttribute('aria-busy', processing ? 'true' : 'false');
+    [profilePictureClose, profilePictureCancel, profilePictureChoose, profilePictureRemove, profilePictureInput].forEach(function (control) {
+        if (control) control.disabled = processing;
+    });
+    if (profilePictureSaveLabel) {
+        profilePictureSaveLabel.textContent = processing
+            ? (operation === 'remove' ? 'Removing...' : 'Saving...')
+            : 'Save Changes';
+    }
+    syncProfilePictureSaveState();
+}
+
+function submitProfilePictureForm(form, expectedAction) {
+    return fetch(form.action, {
+        method: 'POST',
+        body: new FormData(form),
+        credentials: 'same-origin',
+        headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    }).then(function (response) {
+        return response.json().then(function (payload) {
+            if (!response.ok || !payload || payload.success !== true) {
+                throw new Error(payload && payload.message ? payload.message : 'The request could not be completed. Please try again.');
+            }
+            if (expectedAction === 'upload' && typeof payload.image_url !== 'string') {
+                throw new Error('The saved profile picture could not be displayed. Please reload your profile.');
+            }
+            return payload;
+        });
+    });
+}
+
+function profilePictureRequestError(error, operation) {
+    if (error instanceof TypeError) {
+        return operation === 'remove'
+            ? 'Your profile picture could not be removed right now. Check your connection and try again.'
+            : 'Your profile picture could not be saved right now. Check your connection and try again.';
+    }
+    return error.message || 'The request could not be completed. Please try again.';
+}
+
+if (openProfilePicture) {
+    openProfilePicture.addEventListener('click', openProfilePictureModal);
+}
+
+if (profilePictureClose) profilePictureClose.addEventListener('click', closeProfilePictureModal);
+if (profilePictureCancel) profilePictureCancel.addEventListener('click', closeProfilePictureModal);
+if (profilePictureModal) {
+    profilePictureModal.addEventListener('click', function (event) {
+        if (event.target === profilePictureModal) closeProfilePictureModal();
+    });
+}
+if (profilePictureChoose && profilePictureInput) {
+    profilePictureChoose.addEventListener('click', function () {
+        if (!profilePictureProcessing) profilePictureInput.click();
+    });
+}
+
+document.addEventListener('keydown', function (event) {
+    if (!profilePictureModal || !profilePictureModal.classList.contains('active')) return;
+    if (event.key === 'Escape') {
+        if (!profilePictureProcessing) closeProfilePictureModal();
+        else event.preventDefault();
+        event.stopPropagation();
+    }
+    if (event.key === 'Tab') {
+        if (profilePictureProcessing) {
+            event.preventDefault();
+            return;
+        }
+        const focusable = Array.prototype.filter.call(profilePictureModal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled])'), function (element) {
+            return element.offsetParent !== null;
+        });
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    }
+});
+
+if (profilePictureInput && profilePicturePreview && profilePictureSave) {
+    profilePictureInput.addEventListener('change', function () {
+        const file = this.files && this.files[0];
+        if (!file) {
+            selectedProfilePictureIsValid = false;
+            if (profilePictureFilename) profilePictureFilename.textContent = 'No new photo selected';
+            renderProfilePicturePreview(currentProfilePictureUrl);
+            setProfilePictureStatus('', '');
+            syncProfilePictureSaveState();
+            return;
+        }
+
+        if (profilePictureFilename) profilePictureFilename.textContent = file.name;
+        selectedProfilePictureIsValid = false;
+        syncProfilePictureSaveState();
+        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+        if (!allowedTypes.includes(file.type)) {
+            setProfilePictureStatus('Please select a valid JPEG, PNG, or WebP image.', 'error');
+            renderProfilePicturePreview(currentProfilePictureUrl);
+            syncProfilePictureSaveState();
+            return;
+        }
+        if (file.size > 5242880) {
+            setProfilePictureStatus('The selected image exceeds the 5 MB size limit.', 'error');
+            renderProfilePicturePreview(currentProfilePictureUrl);
+            syncProfilePictureSaveState();
+            return;
+        }
+
+        renderProfilePicturePreview(currentProfilePictureUrl);
+        setProfilePictureStatus('Preparing preview...', '');
+        const reader = new FileReader();
+        reader.onload = function (event) {
+            if (!profilePictureInput.files || profilePictureInput.files[0] !== file) return;
+            if (typeof event.target.result !== 'string') {
+                setProfilePictureStatus('The selected image could not be previewed. Please choose another file.', 'error');
+                syncProfilePictureSaveState();
+                return;
+            }
+            renderProfilePicturePreview(event.target.result);
+            selectedProfilePictureIsValid = true;
+            setProfilePictureStatus('', '');
+            syncProfilePictureSaveState();
+        };
+        reader.onerror = function () {
+            if (!profilePictureInput.files || profilePictureInput.files[0] !== file) return;
+            selectedProfilePictureIsValid = false;
+            setProfilePictureStatus('The selected image could not be previewed. Please choose another file.', 'error');
+            syncProfilePictureSaveState();
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+if (profilePictureUploadForm) {
+    profilePictureUploadForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (profilePictureProcessing || !selectedProfilePictureIsValid) return;
+        setProfilePictureProcessing(true, 'save');
+        setProfilePictureStatus('Saving your profile picture...', '');
+        submitProfilePictureForm(profilePictureUploadForm, 'upload').then(function (payload) {
+            updateProfilePictureDisplays(payload.image_url);
+            resetProfilePictureSelection();
+            setProfilePictureStatus(payload.message, 'success');
+        }).catch(function (error) {
+            setProfilePictureStatus(profilePictureRequestError(error, 'save'), 'error');
+        }).finally(function () {
+            setProfilePictureProcessing(false);
+        });
+    });
+}
+
+if (profilePictureRemoveForm) {
+    profilePictureRemoveForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (profilePictureProcessing || !currentProfilePictureUrl) return;
+        if (!window.confirm('Remove your profile picture?')) return;
+        setProfilePictureProcessing(true, 'remove');
+        setProfilePictureStatus('Removing your profile picture...', '');
+        submitProfilePictureForm(profilePictureRemoveForm, 'remove').then(function (payload) {
+            updateProfilePictureDisplays(payload.image_url);
+            resetProfilePictureSelection();
+            setProfilePictureStatus(payload.message, 'success');
+        }).catch(function (error) {
+            setProfilePictureStatus(profilePictureRequestError(error, 'remove'), 'error');
+        }).finally(function () {
+            setProfilePictureProcessing(false);
+        });
+    });
+}
+
 function togglePassword(inputId, iconId) {
     const input = document.getElementById(inputId);
     const icon = document.getElementById(iconId);
@@ -255,6 +713,10 @@ function togglePassword(inputId, iconId) {
     emailInput.addEventListener('input', syncPasswordRequirement);
     syncPasswordRequirement();
 })();
+
+<?php if (isset($errors['profile_picture'])): ?>
+openProfilePictureModal();
+<?php endif; ?>
 </script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>

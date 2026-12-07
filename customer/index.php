@@ -13,7 +13,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
     if (isAdminLoggedIn()) {
         $_SESSION['contact_flash_error'] = MSG_UNAUTHORIZED . ' The contact form is disabled in Admin mode.';
     } else {
-        $accountEmail = isCustomerLoggedIn() ? ($_SESSION['user_email'] ?? null) : null;
+        $isRegisteredCustomer = isCustomerLoggedIn() && !isAdminLoggedIn();
+        $accountEmail = $isRegisteredCustomer ? ($_SESSION['user_email'] ?? null) : null;
         [$values, $errors] = validateSupportMessage($_POST, $accountEmail);
 
         if ($errors) {
@@ -26,11 +27,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
             $_SESSION['contact_flash_error'] = MSG_DUPLICATE;
         } else {
             try {
-                saveSupportMessage($values);
-                $_SESSION['contact_flash_success'] = 'Thank you! Your message has been sent successfully. <a href="messages.php">Click here to track support replies</a>.';
+                $userId = $isRegisteredCustomer ? (int)$_SESSION['user_id'] : null;
+                saveSupportMessage($values, $userId);
+                $_SESSION['contact_flash_success'] = 'Your message has been sent successfully.';
             } catch (Exception $e) {
                 setFormState('contact', [], $values);
-                $_SESSION['contact_flash_error'] = safeErrorMessage($e, 'Contact form save failed');
+                safeErrorMessage($e, 'Contact form save failed');
+                $_SESSION['contact_flash_error'] = "We couldn't send your message right now. Please try again later.";
             }
         }
     }
@@ -125,7 +128,12 @@ require_once __DIR__ . '/includes/header.php';
     <?php if ($contactSuccess): ?>
         <div class="alert alert-success" role="status">
             <i class="fa-solid fa-circle-check"></i>
-            <div><?= $contactSuccess ?></div>
+            <div>
+                <?= htmlspecialchars($contactSuccess) ?>
+                <?php if (isCustomerLoggedIn() && !isAdminLoggedIn()): ?>
+                    <a href="messages.php">View your replies in My Messages.</a>
+                <?php endif; ?>
+            </div>
         </div>
     <?php endif; ?>
 

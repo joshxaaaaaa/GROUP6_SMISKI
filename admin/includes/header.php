@@ -1,10 +1,7 @@
 <?php
 require_once __DIR__ . '/../../config/db.php';
 
-if (!isAdminLoggedIn() && basename($_SERVER['PHP_SELF']) !== 'login.php') {
-    header("Location: login.php");
-    exit;
-}
+requireAdminAccess();
 ?>
 <!DOCTYPE html>
 <html lang="en">

@@ -12,6 +12,28 @@ unset($_SESSION['login_prompt']);
 $errors = [];
 $old = [];
 
+if (isAdminLoggedIn()) {
+    header("Location: ../admin/index.php", true, 303);
+    exit;
+}
+
+if (isCustomerLoggedIn()) {
+    enforceActiveCustomerAccount();
+    try {
+        if (hasCurrentPolicyConsent(getDB(), (int)$_SESSION['user_id'])) {
+            header("Location: index.php", true, 303);
+            exit;
+        }
+        setFlash('info', 'Please review and accept the current Terms of Service and Privacy Policy to continue.');
+        header("Location: consent.php", true, 303);
+        exit;
+    } catch (Throwable $e) {
+        error_log('Policy consent login redirect check failed (' . get_class($e) . ').');
+        $error = MSG_SERVER_ERROR;
+        http_response_code(503);
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
         $error = MSG_SESSION_EXPIRED;
@@ -36,7 +58,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute([$email]);
             $user = $stmt->fetch();
 
-            $passwordIsValid = $user && password_verify($password, $user['password']);
+            $storedPassword = $user ? (string)$user['password'] : '';
+            $passwordInfo = $user ? password_get_info($storedPassword) : ['algo' => null];
+            $isHashedPassword = $user
+                && $passwordInfo['algo'] !== null
+                && $passwordInfo['algo'] !== 0;
+            $passwordIsValid = $user
+                && $isHashedPassword
+                && password_verify($password, $storedPassword);
 
             if (
                 $passwordIsValid &&
@@ -74,9 +103,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            if (!$policyConsentCheckFailed && $passwordIsValid && $user['status'] === 'active') {
+            if (
+                !$policyConsentCheckFailed
+                && $passwordIsValid
+                && in_array($user['role'], ['admin', 'customer'], true)
+                && $user['status'] === 'active'
+            ) {
                 regenerateSessionAfterLogin();
-                if (password_needs_rehash($user['password'], PASSWORD_DEFAULT)) {
+                if (!$isHashedPassword || password_needs_rehash($user['password'], PASSWORD_DEFAULT)) {
                     $db->prepare("UPDATE users SET password = ? WHERE id = ?")->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
                 }
                 $_SESSION['user_id'] = $user['id'];
@@ -85,10 +119,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['user_role'] = $user['role'];
                 $_SESSION['user_phone'] = $user['phone'] ?? '';
                 $_SESSION['user_address'] = $user['address'] ?? '';
+                $_SESSION['user_profile_picture'] = $user['profile_picture'] ?? '';
 
                 if ($user['role'] === 'admin') {
-                    logActivity($user['id'], 'ADMIN_LOGIN', 'Admin logged in via customer login: ' . $user['email']);
-                    header("Location: ../admin/index.php");
+                    logActivity($user['id'], 'ADMIN_LOGIN', 'Admin logged in via unified login: ' . $user['email']);
+                    setFlash('success', 'Welcome back, ' . $user['full_name'] . '!');
+                    header("Location: ../admin/index.php", true, 303);
                     exit;
                 } else {
                     logActivity($user['id'], 'CUSTOMER_LOGIN', 'Customer logged in: ' . $user['email']);
@@ -102,8 +138,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     unset($_SESSION['cart_synced_for']);
                     syncCustomerCart();
 
-                    $redirect = $_SESSION['redirect_after_login'] ?? 'index.php';
-                    if (!is_string($redirect) || !preg_match('/^[a-z_]+\.php$/', $redirect)) {
+                    $redirect = safeCustomerDestination($_SESSION['redirect_after_login'] ?? 'index.php');
+                    if ($redirect === null) {
                         $redirect = 'index.php';
                     }
                     unset($_SESSION['redirect_after_login']);
@@ -112,7 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     exit;
                 }
             } elseif (!$policyConsentCheckFailed) {
-                recordFailedLogin($email, 'customer');
+                recordFailedLogin($email, 'unified');
                 $error = MSG_LOGIN_FAILED;
                 http_response_code(401);
             }
@@ -202,9 +238,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </a>
             </div>
 
-            <div class="auth-links" style="justify-content: flex-end;">
-                <a href="../admin/login.php"><i class="fa-solid fa-user-shield"></i> Admin portal</a>
-            </div>
         </form>
     </div>
 </main>

@@ -2,9 +2,9 @@
 
 return [
     'host'       => 'smtp.gmail.com',
-    'username'   => 'santiagojhayciel@gmail.com',
-    'password'   => 'gpjzttoggmfprlgw',
+    'username'   => '',
+    'password'   => '',
     'port'       => 587,
-    'from_email' => 'santiagojhayciel@gmail.com',
+    'from_email' => '',
     'from_name'  => 'Project Smiski',
 ];

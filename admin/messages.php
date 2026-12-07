@@ -2,17 +2,7 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/support_email.php';
 
-/** A sender is a guest when no customer account uses their email, so they can't see replies in My Messages. */
-function contactSenderIsGuest(PDO $db, string $email): bool {
-    $stmt = $db->prepare("SELECT 1 FROM users WHERE email = ? AND role = 'customer' LIMIT 1");
-    $stmt->execute([$email]);
-    return $stmt->fetchColumn() === false;
-}
-
-if (!isAdminLoggedIn()) {
-    header("Location: login.php");
-    exit;
-}
+requireAdminAccess();
 
 $db = getDB();
 $message = getFlash('success');
@@ -49,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $stmt = $db->prepare("UPDATE contact_messages SET admin_reply = ?, is_read = 1, replied_at = NOW(), reply_emailed_at = NULL WHERE id = ?");
                 $stmt->execute([$replyText, $id]);
-                $isGuest = contactSenderIsGuest($db, (string)$ticket['email']);
+                $isGuest = $ticket['sender_type'] === 'guest';
                 $emailResult = null;
                 if ($isGuest) {
                     // Guests can't log in to see My Messages, so the reply is emailed to them.
@@ -68,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif ($emailResult === 'skipped') {
                     setFlash('success', 'Reply saved. It was not emailed because ' . $ticket['email'] . ' is a reserved test address that cannot receive mail.');
                 } else {
-                    setFlash('error', 'Reply saved, but the email to ' . $ticket['email'] . ' could not be sent, so the guest has not received it yet. Check the email settings, then open Reply and send it again.');
+                    setFlash('error', 'Your reply has been saved, but email delivery failed. Please try again. The guest has not received it yet; reopen Reply to resend.');
                 }
                 redirectTo('messages.php');
             } catch (Exception $e) {
@@ -95,17 +85,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$messagesList = $db->query("
-    SELECT m.*, NOT EXISTS (SELECT 1 FROM users u WHERE u.email = m.email AND u.role = 'customer') AS is_guest
-    FROM contact_messages m
-    ORDER BY m.id DESC
-")->fetchAll(PDO::FETCH_ASSOC);
+$messagesList = $db->query("SELECT * FROM contact_messages ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
 foreach ($messagesList as &$row) {
-    $row['is_guest'] = (bool)(int)$row['is_guest'];
+    $row['is_guest'] = $row['sender_type'] === 'guest';
 }
 unset($row);
 if ($replyOld !== null) {
-    $replyOld['is_guest'] = contactSenderIsGuest($db, (string)$replyOld['email']);
+    $replyOld['is_guest'] = $replyOld['sender_type'] === 'guest';
 }
 
 require_once __DIR__ . '/includes/header.php';
@@ -149,7 +135,7 @@ require_once __DIR__ . '/includes/header.php';
                                 <span class="cell-strong"><?= htmlspecialchars($m['name']) ?></span>
                                 <span class="sub"><?= htmlspecialchars($m['email']) ?></span>
                                 <span class="status-pill <?= $m['is_guest'] ? 'pill-mute' : 'pill-info' ?>" style="margin-top:.3rem;">
-                                    <i class="fa-solid <?= $m['is_guest'] ? 'fa-user-secret' : 'fa-user' ?>"></i> <?= $m['is_guest'] ? 'Guest' : 'Customer' ?>
+                                    <i class="fa-solid <?= $m['is_guest'] ? 'fa-user-secret' : 'fa-user' ?>"></i> <?= $m['is_guest'] ? 'Guest' : 'Registered Customer' ?>
                                 </span>
                             </td>
                             <td>

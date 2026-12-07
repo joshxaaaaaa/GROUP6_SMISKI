@@ -5,5 +5,22 @@
         "**/.hg": true,
         "**/.DS_Store": true,
         "**/Thumbs.db": true
-    }
+    },
+    "sqltools.connections": [
+        {
+            "mysqlOptions": {
+                "authProtocol": "default",
+                "enableSsl": "Disabled"
+            },
+            "ssh": "Disabled",
+            "previewLimit": 50,
+            "server": "localhost",
+            "port": 3307,
+            "driver": "MySQL",
+            "name": "Local MySQL",
+            "database": "db_smiski",
+            "username": "root",
+            "askForPassword": true
+        }
+    ]
 }

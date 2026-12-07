@@ -1,3 +1,7 @@
+<?php
+require_once __DIR__ . '/../../config/db.php';
+requireAdminAccess();
+?>
 <?php if (isAdminLoggedIn()): ?>
         </div>
         <footer class="admin-footer">

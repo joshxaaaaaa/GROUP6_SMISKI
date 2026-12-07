@@ -786,7 +786,7 @@ function smisHandOff(PDO $db, array $conversation, int $userId, string $note): i
         'email' => (string)$user['email'],
         'subject' => 'SMIS chat: customer asked for a person',
         'message' => $message,
-    ]);
+    ], $userId);
     $messageId = (int)$db->lastInsertId();
     $db->prepare('UPDATE smis_conversations SET handed_off_message_id = ? WHERE id = ?')->execute([$messageId, $conversation['id']]);
     logActivity($userId, 'SMIS_HANDOFF', 'Customer asked SMIS for a person; support message #' . $messageId . ' created.');

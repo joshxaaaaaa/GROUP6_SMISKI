@@ -4,13 +4,7 @@ ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
 
-if (!isAdminLoggedIn()) {
-    if (isAjaxRequest()) {
-        jsonResponse(401, ['success' => false, 'message' => 'Your session has expired. Please log in again.']);
-    }
-    header("Location: login.php");
-    exit;
-}
+requireAdminAccess();
 
 $db = getDB();
 ensureStoreSchema();
@@ -163,8 +157,8 @@ if ($filters['status'] === 'removed') {
 }
 if ($filters['q'] !== '') {
     $like = '%' . addcslashes($filters['q'], '%_\\') . '%';
-    $where[] = '(u.full_name LIKE ? OR u.email LIKE ? OR p.name LIKE ? OR r.review_text LIKE ?)';
-    array_push($params, $like, $like, $like, $like);
+    $where[] = '(u.full_name LIKE ? OR u.email LIKE ? OR p.name LIKE ? OR r.review_title LIKE ? OR r.review_text LIKE ?)';
+    array_push($params, $like, $like, $like, $like, $like);
 }
 if ($filters['product'] !== '') {
     $where[] = 'r.product_id = ?';
@@ -197,6 +191,7 @@ $offset = ($currentPage - 1) * ADMIN_PAGE_SIZE;
 $listStmt = $db->prepare("SELECT r.*, u.full_name AS customer_name, u.email AS customer_email, p.name AS product_name $fromSql $whereSql ORDER BY r.created_at DESC, r.id DESC LIMIT " . ADMIN_PAGE_SIZE . " OFFSET " . (int)$offset);
 $listStmt->execute($params);
 $reviews = $listStmt->fetchAll(PDO::FETCH_ASSOC);
+$reviewPhotos = getReviewPhotosByReviewIds(array_column($reviews, 'id'));
 
 $statusCounts = ['pending' => 0, 'approved' => 0, 'rejected' => 0, 'hidden' => 0, 'removed' => 0];
 foreach ($db->query("SELECT CASE WHEN deleted_at IS NOT NULL THEN 'removed' ELSE status END AS s, COUNT(*) AS c FROM product_reviews GROUP BY CASE WHEN deleted_at IS NOT NULL THEN 'removed' ELSE status END")->fetchAll(PDO::FETCH_ASSOC) as $row) {
@@ -313,14 +308,28 @@ require_once __DIR__ . '/includes/header.php';
                     <?php foreach ($reviews as $r): ?>
                         <?php
                             $displayStatus = !empty($r['deleted_at']) ? 'removed' : $r['status'];
-                            $excerpt = mb_strlen($r['review_text'], 'UTF-8') > 90 ? mb_substr($r['review_text'], 0, 90, 'UTF-8') . '…' : $r['review_text'];
+                            $reviewTitle = trim((string)($r['review_title'] ?? ''));
+                            $reviewText = trim((string)($r['review_text'] ?? ''));
+                            $excerptSource = $reviewTitle !== '' ? $reviewTitle . ($reviewText !== '' ? ': ' . $reviewText : '') : $reviewText;
+                            $excerpt = mb_strlen($excerptSource, 'UTF-8') > 90 ? mb_substr($excerptSource, 0, 90, 'UTF-8') . '…' : $excerptSource;
+                            $photoUrls = [];
+                            foreach ($reviewPhotos[(int)$r['id']] ?? [] as $photo) {
+                                $photoPath = (string)($photo['image_path'] ?? '');
+                                if (strpos($photoPath, 'assets/uploads/review-photos/') === 0
+                                    && strpos($photoPath, '..') === false
+                                    && is_file(__DIR__ . '/../' . $photoPath)) {
+                                    $photoUrls[] = '../' . $photoPath;
+                                }
+                            }
                             $details = [
                                 'id' => (int)$r['id'],
                                 'customer' => $r['customer_name'],
                                 'email' => $r['customer_email'],
                                 'product' => $r['product_name'],
                                 'rating' => (int)$r['rating'],
-                                'text' => $r['review_text'],
+                                'title' => $reviewTitle,
+                                'text' => $reviewText,
+                                'photos' => $photoUrls,
                                 'status' => ucfirst($displayStatus),
                                 'submitted' => date('M j, Y g:i A', strtotime($r['created_at'])),
                                 'moderated' => $r['moderated_at'] ? date('M j, Y g:i A', strtotime($r['moderated_at'])) : 'Not yet moderated',
@@ -334,7 +343,7 @@ require_once __DIR__ . '/includes/header.php';
                             </td>
                             <td class="cell-strong"><?= htmlspecialchars($r['product_name']) ?></td>
                             <td><?= renderStars($r['rating'], '.85rem') ?></td>
-                            <td class="clamp" style="max-width: 280px;"><?= htmlspecialchars($excerpt) ?></td>
+                            <td class="clamp" style="max-width: 280px;"><?= $excerpt !== '' ? htmlspecialchars($excerpt) : ($photoUrls ? '<span class="faint">Photos only</span>' : '<span class="faint">Rating only</span>') ?><?= $photoUrls ? '<div class="faint" style="font-size:.76rem;">' . count($photoUrls) . ' photo' . (count($photoUrls) === 1 ? '' : 's') . '</div>' : '' ?></td>
                             <td class="faint" style="white-space: nowrap;"><?= htmlspecialchars(date('M j, Y', strtotime($r['created_at']))) ?></td>
                             <td><span class="status-pill <?= $statusPills[$displayStatus] ?? 'pill-mute' ?>"><?= ucfirst($displayStatus) ?></span></td>
                             <td>
@@ -407,7 +416,10 @@ require_once __DIR__ . '/includes/header.php';
             <div><strong>Status:</strong> <span id="rv_status"></span></div>
             <div><strong>Submitted:</strong> <span id="rv_submitted"></span></div>
             <div><strong>Last moderated:</strong> <span id="rv_moderated"></span></div>
-            <div><strong>Review:</strong> <p id="rv_text" class="quote-box"></p></div>
+            <div id="rv_title_row"><strong>Title:</strong> <span id="rv_title"></span></div>
+            <div id="rv_text_row"><strong>Review:</strong> <p id="rv_text" class="quote-box"></p></div>
+            <div id="rv_photos_row"><strong>Photos:</strong> <div id="rv_photos" class="review-photo-gallery"></div></div>
+            <div id="rv_content_empty" hidden>Rating only</div>
         </div>
     </div>
 </div>
@@ -422,7 +434,21 @@ function openReviewModal(r) {
     document.getElementById('rv_status').innerText = r.status;
     document.getElementById('rv_submitted').innerText = r.submitted;
     document.getElementById('rv_moderated').innerText = r.moderated;
+    document.getElementById('rv_title').innerText = r.title || '';
+    document.getElementById('rv_title_row').hidden = !r.title;
     document.getElementById('rv_text').innerText = r.text;
+    document.getElementById('rv_text_row').hidden = !r.text;
+    const photoContainer = document.getElementById('rv_photos');
+    photoContainer.replaceChildren();
+    (r.photos || []).forEach(function (url) {
+        const image = document.createElement('img');
+        image.src = url;
+        image.alt = 'Customer review photo';
+        image.loading = 'lazy';
+        photoContainer.appendChild(image);
+    });
+    document.getElementById('rv_photos_row').hidden = !(r.photos || []).length;
+    document.getElementById('rv_content_empty').hidden = Boolean(r.title || r.text || (r.photos || []).length);
     document.getElementById('reviewModal').style.display = 'flex';
 }
 function closeReviewModal() { document.getElementById('reviewModal').style.display = 'none'; }

@@ -56,8 +56,24 @@ $navAttrs = function (string $class, array $pages) use ($current_page) {
     $on = in_array($current_page, $pages, true);
     return 'class="' . $class . ($on ? ' active' : '') . '"' . ($on ? ' aria-current="page"' : '');
 };
-$accountPages = ['profile.php', 'change_password.php', 'saved.php', 'orders.php', 'messages.php'];
+$accountPages = ['profile.php', 'change_password.php', 'saved.php', 'orders.php', 'reviews.php', 'messages.php'];
 $accountActive = in_array($current_page, $accountPages, true);
+$navProfilePicture = null;
+if ($isSignedIn && !$isAdminView) {
+    try {
+        $navProfileStmt = getDB()->prepare("SELECT profile_picture FROM users WHERE id = ? AND role = 'customer'");
+        $navProfileStmt->execute([(int)$_SESSION['user_id']]);
+        $navProfilePath = (string)$navProfileStmt->fetchColumn();
+        if ($navProfilePath !== '' && strpos($navProfilePath, 'assets/uploads/profile-pictures/') === 0 && strpos($navProfilePath, '..') === false) {
+            $navProfileAbsolute = __DIR__ . '/../../' . $navProfilePath;
+            if (is_file($navProfileAbsolute)) {
+                $navProfilePicture = '../' . $navProfilePath;
+            }
+        }
+    } catch (Exception $e) {
+        logAppError('Loading navigation profile picture failed', $e);
+    }
+}
 ?>
 <header class="site-nav<?= $isAdminView ? ' is-admin' : '' ?>">
     <div class="site-nav-inner">
@@ -100,7 +116,11 @@ $accountActive = in_array($current_page, $accountPages, true);
 
             <div class="nav-account-wrap">
                 <button type="button" class="nav-account<?= $accountActive ? ' active' : '' ?>" id="navAccountToggle" aria-haspopup="true" aria-expanded="false" aria-controls="navAccountMenu">
-                    <i class="fa-solid <?= $isAdminView ? 'fa-user-shield' : 'fa-user' ?> nav-account-icon" aria-hidden="true"></i>
+                    <?php if ($navProfilePicture): ?>
+                        <img src="<?= htmlspecialchars($navProfilePicture) ?>" alt="" class="nav-account-avatar" aria-hidden="true">
+                    <?php else: ?>
+                        <i class="fa-solid <?= $isAdminView ? 'fa-user-shield' : 'fa-user' ?> nav-account-icon" aria-hidden="true"></i>
+                    <?php endif; ?>
                     <span class="nav-account-label">My Profile</span>
                     <i class="fa-solid fa-chevron-down nav-account-caret" aria-hidden="true"></i>
                 </button>
@@ -124,6 +144,9 @@ $accountActive = in_array($current_page, $accountPages, true);
                             <a href="saved.php" <?= $navAttrs('nav-account-item', ['saved.php']) ?>><i class="fa-solid fa-heart" aria-hidden="true"></i> Saved List</a>
                         <?php endif; ?>
                         <a href="orders.php" <?= $navAttrs('nav-account-item', ['orders.php']) ?>><i class="fa-solid fa-receipt" aria-hidden="true"></i> Track Orders</a>
+                        <?php if (isCustomerLoggedIn() && !$isAdminView): ?>
+                            <a href="reviews.php" <?= $navAttrs('nav-account-item', ['reviews.php']) ?>><i class="fa-solid fa-star" aria-hidden="true"></i> My Reviews</a>
+                        <?php endif; ?>
                         <a href="messages.php" <?= $navAttrs('nav-account-item', ['messages.php']) ?>><i class="fa-solid fa-comments" aria-hidden="true"></i> My Messages</a>
                         <?php if ($isSignedIn): ?>
                             <span class="nav-account-sep" aria-hidden="true"></span>
@@ -163,6 +186,7 @@ $accountActive = in_array($current_page, $accountPages, true);
         <a href="about.php" <?= $navAttrs('nav-link', ['about.php']) ?>><i class="fa-solid fa-circle-info" aria-hidden="true"></i> About Us</a>
         <?php if (isCustomerLoggedIn() && !$isAdminView): ?>
             <a href="profile.php" <?= $navAttrs('nav-link', ['profile.php', 'change_password.php']) ?>><i class="fa-solid fa-user-gear" aria-hidden="true"></i> My Account</a>
+            <a href="reviews.php" <?= $navAttrs('nav-link', ['reviews.php']) ?>><i class="fa-solid fa-star" aria-hidden="true"></i> My Reviews</a>
         <?php endif; ?>
         <?php if ($isAdminView): ?>
             <a href="../admin/index.php" class="nav-link"><i class="fa-solid fa-gauge" aria-hidden="true"></i> Admin Dashboard</a>

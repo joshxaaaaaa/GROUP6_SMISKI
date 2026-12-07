@@ -10,6 +10,105 @@ if (!isset($_SESSION['cart'])) {
 
 syncCustomerCart();
 
+function parseCartQuantity($rawQuantity) {
+    if (!is_string($rawQuantity) || trim($rawQuantity) === '') {
+        return [null, 'Please enter a valid quantity.'];
+    }
+
+    $rawQuantity = trim($rawQuantity);
+    if (!preg_match('/^-?\d+$/D', $rawQuantity)) {
+        return [null, is_numeric($rawQuantity) ? 'Please enter a whole number.' : 'Please enter a valid quantity.'];
+    }
+
+    $quantity = (int)$rawQuantity;
+    if ($quantity < 1) {
+        return [null, 'Quantity must be at least 1.'];
+    }
+
+    return [$quantity, ''];
+}
+
+function cartStockMessage($available) {
+    return 'Only ' . max(0, (int)$available) . ' item(s) are available.';
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_quantity') {
+    if (isAdminLoggedIn()) {
+        jsonResponse(403, ['success' => false, 'message' => MSG_UNAUTHORIZED . ' Shopping is disabled in Admin mode.']);
+    }
+    if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
+        jsonResponse(403, ['success' => false, 'message' => MSG_SESSION_EXPIRED]);
+    }
+
+    $rawAddId = $_POST['id'] ?? '';
+    $addId = is_string($rawAddId) && ctype_digit($rawAddId) ? (int)$rawAddId : 0;
+    if ($addId < 1) {
+        jsonResponse(400, ['success' => false, 'message' => MSG_INVALID_OPERATION]);
+    }
+
+    [$quantity, $quantityError] = parseCartQuantity($_POST['quantity'] ?? '');
+    if ($quantityError !== '') {
+        jsonResponse(400, ['success' => false, 'message' => $quantityError]);
+    }
+
+    [$status, $addError, $available] = cartAddCheck($addId, $quantity);
+    if ($status === 200) {
+        $_SESSION['cart'][$addId] = (int)($_SESSION['cart'][$addId] ?? 0) + $quantity;
+        persistCart();
+    }
+
+    jsonResponse($status, [
+        'success' => $status === 200,
+        'cartCount' => array_sum($_SESSION['cart']),
+        'available' => $status === 200 ? max(0, $available - $quantity) : $available,
+        'message' => $status === 200 ? 'Item added to cart!' : $addError,
+    ]);
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update_quantity') {
+    if (isAdminLoggedIn()) {
+        abortRequest(403, MSG_UNAUTHORIZED . ' Shopping is disabled in Admin mode.', 'index.php');
+    }
+    if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
+        abortRequest(403, MSG_SESSION_EXPIRED, 'cart.php');
+    }
+
+    $rawUpdateId = $_POST['id'] ?? '';
+    $updateId = is_string($rawUpdateId) && ctype_digit($rawUpdateId) ? (int)$rawUpdateId : 0;
+    if ($updateId < 1) {
+        abortRequest(400, MSG_INVALID_OPERATION, 'cart.php');
+    }
+    if (!isset($_SESSION['cart'][$updateId])) {
+        $_SESSION['cart_error'] = 'This item is no longer in your cart.';
+        header("Location: cart.php", true, 303);
+        exit;
+    }
+
+    [$quantity, $quantityError] = parseCartQuantity($_POST['quantity'] ?? '');
+    if ($quantityError !== '') {
+        $_SESSION['cart_error'] = $quantityError;
+        header("Location: cart.php", true, 303);
+        exit;
+    }
+
+    $stmt = getDB()->prepare("SELECT name, stock_quantity, status FROM products WHERE id = ?");
+    $stmt->execute([$updateId]);
+    $product = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$product || ($product['status'] ?? '') !== 'active') {
+        $_SESSION['cart_error'] = 'This product is no longer available. Please remove it from your cart.';
+    } elseif ((int)$product['stock_quantity'] < 1) {
+        $_SESSION['cart_error'] = '"' . $product['name'] . '" is currently out of stock. Please remove it from your cart.';
+    } elseif ($quantity > (int)$product['stock_quantity']) {
+        $_SESSION['cart_error'] = cartStockMessage($product['stock_quantity']);
+    } else {
+        $_SESSION['cart'][$updateId] = $quantity;
+        persistCart();
+    }
+
+    header("Location: cart.php", true, 303);
+    exit;
+}
+
 $allowedActions = ['add', 'buy_now', 'reduce', 'remove'];
 $rawAction = $_GET['action'] ?? '';
 $action = is_string($rawAction) ? $rawAction : '';
@@ -38,22 +137,23 @@ foreach ($_SESSION['cart'] as $cartKey => $cartQty) {
 $cartError = $_SESSION['cart_error'] ?? '';
 unset($_SESSION['cart_error']);
 
-function cartAddCheck($productId) {
+function cartAddCheck($productId, $quantity = 1) {
     $stmt = getDB()->prepare("SELECT name, stock_quantity FROM products WHERE id = ? AND status = 'active'");
     $stmt->execute([$productId]);
     $product = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$product) {
-        return [404, 'Sorry, this product could not be found or is no longer available.'];
+        return [404, 'Sorry, this product could not be found or is no longer available.', 0];
     }
     $stock = (int)$product['stock_quantity'];
     $inCart = (int)($_SESSION['cart'][$productId] ?? 0);
     if ($stock <= 0) {
-        return [409, '"' . $product['name'] . '" is currently out of stock.'];
+        return [409, '"' . $product['name'] . '" is currently out of stock.', 0];
     }
-    if ($inCart + 1 > $stock) {
-        return [409, msgInsufficientStock($stock) . ' You already have ' . $inCart . ' in your cart.'];
+    $available = max(0, $stock - $inCart);
+    if ($quantity > $available) {
+        return [409, cartStockMessage($available), $available];
     }
-    return [200, ''];
+    return [200, '', $available];
 }
 
 if ($action === 'add') {
@@ -231,9 +331,22 @@ if (file_exists('includes/header.php')) {
 
                         <div class="ci-qty">
                             <div class="stepper" role="group" aria-label="Quantity for <?= htmlspecialchars($item['name']) ?>">
-                                <a href="cart.php?action=reduce&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" aria-label="Decrease quantity">&minus;</a>
-                                <span class="qty"><?= $item['quantity'] ?></span>
-                                <a href="cart.php?action=add&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" aria-label="Increase quantity">+</a>
+                                <?php if ((int)$item['quantity'] <= 1): ?>
+                                    <button type="button" disabled aria-label="Decrease quantity">&minus;</button>
+                                <?php else: ?>
+                                    <a href="cart.php?action=reduce&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" aria-label="Decrease quantity">&minus;</a>
+                                <?php endif; ?>
+                                <form method="POST" action="cart.php" class="cart-qty-form">
+                                    <?= csrfField() ?>
+                                    <input type="hidden" name="action" value="update_quantity">
+                                    <input type="hidden" name="id" value="<?= (int)$item['id'] ?>">
+                                    <input type="number" class="qty qty-input" name="quantity" value="<?= (int)$item['quantity'] ?>" min="1" max="<?= (int)$item['stock'] ?>" step="1" required inputmode="numeric" aria-label="Quantity for <?= htmlspecialchars($item['name']) ?>" onchange="this.form.requestSubmit()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.form.requestSubmit();}" onfocus="this.select()" <?= (int)$item['stock'] < 1 ? 'disabled' : '' ?>>
+                                </form>
+                                <?php if ((int)$item['quantity'] >= (int)$item['stock']): ?>
+                                    <button type="button" disabled aria-label="Increase quantity">+</button>
+                                <?php else: ?>
+                                    <a href="cart.php?action=add&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" aria-label="Increase quantity">+</a>
+                                <?php endif; ?>
                             </div>
                             <div class="ci-meta" style="text-align:center;">₱<?= number_format($item['price'], 2) ?> each</div>
                         </div>

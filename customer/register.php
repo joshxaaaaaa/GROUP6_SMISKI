@@ -211,6 +211,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
+
+$registrationStep = $_SERVER['REQUEST_METHOD'] === 'POST'
+    && ($_POST['registration_step'] ?? '') === '2'
+    ? 2
+    : 1;
+if (array_intersect(['name', 'email', 'password', 'password_confirm'], array_keys($errors))) {
+    $registrationStep = 1;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -233,23 +241,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <i class="theme-toggle-icon fa-solid fa-sun" aria-hidden="true"></i>
 </button>
 
-<main class="auth-page">
-    <div class="auth-card wide">
+<main class="auth-page registration-page">
+    <div class="auth-card wide register-card">
         <div class="auth-head">
             <a href="index.php" title="Back to the store"><img src="../assets/ecommerce-logo.png" alt="Project Smiski logo"></a>
-            <h1>Create your account</h1>
-            <p>Sign up to start collecting.</p>
+            <h1 id="registrationHeading" tabindex="-1" aria-live="polite">Create Your Account</h1>
+            <p id="registrationSubtitle">Sign up to start collecting.</p>
         </div>
 
         <?php if ($error): ?>
-            <div class="alert alert-danger" role="alert">
-                <i class="fa-solid fa-triangle-exclamation"></i> <span><?= htmlspecialchars($error) ?></span>
+            <div id="registrationErrorAlert" class="alert alert-danger" role="alert">
+                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span><?= htmlspecialchars($error) ?></span>
             </div>
         <?php endif; ?>
 
         <?php if ($success): ?>
             <div class="alert alert-success" role="status">
-                <i class="fa-solid fa-circle-check"></i>
+                <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
                 <div>
                     <?= htmlspecialchars($success) ?>
                     <div style="margin-top: .4rem;"><a href="login.php">Click here to log in</a></div>
@@ -257,73 +265,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
         <?php endif; ?>
 
+        <div id="registrationStepCount" class="registration-step-count" role="status" aria-label="Step <?= $registrationStep ?> of 2"><?= $registrationStep ?>/2</div>
+
         <form id="registerForm" method="POST" action="register.php">
             <?= csrfField() ?>
-            <div class="field">
-                <label for="name">Full name</label>
-                <input type="text" id="name" name="name" class="input<?= invalidClass($errors, 'name') ?>"<?= invalidAttr($errors, 'name') ?> required minlength="2" maxlength="100" autocomplete="name" placeholder="John Doe" value="<?= oldValue($old, 'name') ?>">
-                <?= fieldError($errors, 'name') ?>
-            </div>
+            <input type="hidden" name="registration_step" value="<?= $registrationStep ?>">
 
-            <div class="field">
-                <label for="email">Email address</label>
-                <input type="email" id="email" name="email" class="input<?= invalidClass($errors, 'email') ?>"<?= invalidAttr($errors, 'email') ?> required maxlength="100" autocomplete="email" placeholder="john@example.com" value="<?= oldValue($old, 'email') ?>">
-                <?= fieldError($errors, 'email') ?>
-            </div>
-
-            <div class="field">
-                <label for="password">Password</label>
-                <div class="input-wrap">
-                    <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required minlength="8" maxlength="72" data-password-strength data-msg-password-weak="Password must meet the required security requirements." data-msg-maxlength="Password must meet the required security requirements." autocomplete="new-password" placeholder="••••••••">
-                    <button type="button" class="input-eye" onclick="togglePassword('password', 'toggleIcon')" title="Show or hide password" aria-label="Show or hide password">
-                        <i id="toggleIcon" class="fa-solid fa-eye"></i>
-                    </button>
+            <section id="registrationStep1" class="registration-step registration-account-grid" aria-labelledby="registrationHeading"<?= $registrationStep === 1 ? '' : ' hidden' ?>>
+                <div class="field">
+                    <label for="name">Full Name</label>
+                    <input type="text" id="name" name="name" class="input<?= invalidClass($errors, 'name') ?>"<?= invalidAttr($errors, 'name') ?> required minlength="2" maxlength="100" autocomplete="name" placeholder="Full Name" value="<?= oldValue($old, 'name') ?>">
+                    <?= fieldError($errors, 'name') ?>
                 </div>
-                <small class="field-hint">At least 8 characters, with at least one letter and one number.</small>
-                <?= fieldError($errors, 'password') ?>
-            </div>
-
-            <div class="field">
-                <label for="password_confirm">Confirm password</label>
-                <div class="input-wrap">
-                    <input type="password" id="password_confirm" name="password_confirm" class="input<?= invalidClass($errors, 'password_confirm') ?>"<?= invalidAttr($errors, 'password_confirm') ?> required maxlength="72" data-msg-required="Please confirm your password." data-match="#password" autocomplete="new-password" placeholder="••••••••">
-                    <button type="button" class="input-eye" onclick="togglePassword('password_confirm', 'toggleIconConfirm')" title="Show or hide password" aria-label="Show or hide password">
-                        <i id="toggleIconConfirm" class="fa-solid fa-eye"></i>
-                    </button>
+                <div class="field">
+                    <label for="email">Email Address</label>
+                    <input type="email" id="email" name="email" class="input<?= invalidClass($errors, 'email') ?>"<?= invalidAttr($errors, 'email') ?> required maxlength="100" autocomplete="email" placeholder="name@example.com" value="<?= oldValue($old, 'email') ?>">
+                    <?= fieldError($errors, 'email') ?>
                 </div>
-                <?= fieldError($errors, 'password_confirm') ?>
-            </div>
-
-            <div class="field">
-                <label for="phone">Phone number</label>
-                <input type="tel" id="phone" name="phone" class="input<?= invalidClass($errors, 'phone') ?>"<?= invalidAttr($errors, 'phone') ?> required placeholder="09123456789" data-phone-input inputmode="numeric" pattern="[0-9]{7,15}" maxlength="15" autocomplete="tel" title="Numbers only (7 to 15 digits)" value="<?= oldValue($old, 'phone') ?>">
-                <?= fieldError($errors, 'phone') ?>
-            </div>
-
-            <span class="label">Delivery address</span>
-            <?= renderPhAddressFields(array_intersect_key($old, phAddressBlank()), $errors, ['idPrefix' => 'addr_']) ?>
-
-            <div class="field">
-                <div id="policyConsentRow" style="display:flex; align-items:flex-start; gap:.55rem;">
-                    <input type="checkbox" id="policy_consent" name="policy_consent" value="1" required aria-describedby="policyConsentText" data-error-target="#policyConsentRow" data-msg-required="You must agree to the Terms of Service and Privacy Policy before creating an account." class="<?= invalidClass($errors, 'policy_consent') ?>" style="width:auto;margin-top:.25rem;flex:0 0 auto;"<?= invalidAttr($errors, 'policy_consent') ?>>
-                    <div id="policyConsentText" class="policy-consent-text">
-                        <label for="policy_consent">By creating an account, you agree to our</label>
-                        <a href="terms.php" target="_blank" rel="noopener">Terms of Service</a>
-                        <span> and </span>
-                        <a href="privacy.php" target="_blank" rel="noopener">Privacy Policy</a>.
+                <div class="field">
+                    <label for="password">Password</label>
+                    <div class="input-wrap">
+                        <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required minlength="8" maxlength="72" data-password-strength data-msg-password-weak="Password must meet the required security requirements." data-msg-maxlength="Password must meet the required security requirements." autocomplete="new-password" placeholder="••••••••">
+                        <button type="button" class="input-eye" onclick="togglePassword('password', 'toggleIcon')" title="Show or hide password" aria-label="Show or hide password">
+                            <i id="toggleIcon" class="fa-solid fa-eye" aria-hidden="true"></i>
+                        </button>
                     </div>
+                    <small class="field-hint">At least 8 characters, with at least one letter and one number.</small>
+                    <?= fieldError($errors, 'password') ?>
                 </div>
-                <?= fieldError($errors, 'policy_consent') ?>
-            </div>
+                <div class="field">
+                    <label for="password_confirm">Confirm Password</label>
+                    <div class="input-wrap">
+                        <input type="password" id="password_confirm" name="password_confirm" class="input<?= invalidClass($errors, 'password_confirm') ?>"<?= invalidAttr($errors, 'password_confirm') ?> required maxlength="72" data-msg-required="Please confirm your password." data-match="#password" autocomplete="new-password" placeholder="••••••••">
+                        <button type="button" class="input-eye" onclick="togglePassword('password_confirm', 'toggleIconConfirm')" title="Show or hide password" aria-label="Show or hide password">
+                            <i id="toggleIconConfirm" class="fa-solid fa-eye" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <?= fieldError($errors, 'password_confirm') ?>
+                </div>
+                <div class="registration-actions registration-actions--account">
+                    <button type="button" class="btn btn-primary btn-lg" onclick="continueRegistration()">Continue</button>
+                    <button type="button" class="btn btn-secondary btn-lg registration-clear" onclick="clearForm()" aria-label="Clear registration form" title="Clear form"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>
+                </div>
+            </section>
 
-            <div class="btn-row">
-                <button type="submit" class="btn btn-primary btn-lg">
-                    <i class="fa-solid fa-paper-plane"></i> Create account
-                </button>
-                <button type="button" class="btn btn-secondary btn-lg" onclick="clearForm()">
-                    <i class="fa-solid fa-rotate-left"></i> Clear
-                </button>
-            </div>
+            <section id="registrationStep2" class="registration-step registration-step--contact" aria-labelledby="registrationHeading"<?= $registrationStep === 2 ? '' : ' hidden' ?>>
+                <button type="button" class="registration-back" onclick="showRegistrationStep(1)" aria-label="Back to account information" title="Back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
+                <div class="field">
+                    <label for="phone">Phone Number</label>
+                    <input type="tel" id="phone" name="phone" class="input<?= invalidClass($errors, 'phone') ?>"<?= invalidAttr($errors, 'phone') ?> required placeholder="09123456789" data-phone-input inputmode="numeric" pattern="[0-9]{7,15}" maxlength="15" autocomplete="tel" title="Numbers only (7 to 15 digits)" value="<?= oldValue($old, 'phone') ?>">
+                    <?= fieldError($errors, 'phone') ?>
+                </div>
+
+                <div class="registration-address">
+                    <span class="label">Delivery Address</span>
+                    <?= renderPhAddressFields(array_intersect_key($old, phAddressBlank()), $errors, ['idPrefix' => 'addr_']) ?>
+                </div>
+
+                <div class="field registration-consent">
+                    <div id="policyConsentRow" style="display:flex; align-items:flex-start; gap:.55rem;">
+                        <input type="checkbox" id="policy_consent" name="policy_consent" value="1" required aria-describedby="policyConsentText" data-error-target="#policyConsentRow" data-msg-required="You must agree to the Terms of Service and Privacy Policy before creating an account." class="<?= invalidClass($errors, 'policy_consent') ?>" style="width:auto;margin-top:.25rem;flex:0 0 auto;"<?= invalidAttr($errors, 'policy_consent') ?><?= (($_POST['policy_consent'] ?? '') === '1') ? ' checked' : '' ?>>
+                        <div id="policyConsentText" class="policy-consent-text">
+                            <label for="policy_consent">By creating an account, you agree to our</label>
+                            <a href="terms.php" target="_blank" rel="noopener">Terms of Service</a>
+                            <span> and </span>
+                            <a href="privacy.php" target="_blank" rel="noopener">Privacy Policy</a>.
+                        </div>
+                    </div>
+                    <?= fieldError($errors, 'policy_consent') ?>
+                </div>
+
+                <div class="registration-actions registration-actions--contact">
+                    <button type="submit" class="btn btn-primary btn-lg registration-submit"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Create Account</button>
+                    <button type="button" class="btn btn-secondary btn-lg registration-clear" onclick="clearForm()" aria-label="Clear registration form" title="Clear form"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>
+                </div>
+            </section>
         </form>
 
         <div class="auth-links" style="justify-content:center;">
@@ -345,17 +361,114 @@ function togglePassword(inputId, iconId) {
     }
 }
 
+var registrationStep = <?= (int)$registrationStep ?>;
+var registrationAccountFields = ['name', 'email', 'password', 'password_confirm'];
+var registrationContactFields = ['phone', 'addr_region', 'addr_province', 'addr_city', 'addr_barangay', 'addr_street', 'policy_consent'];
+
+function setRegistrationStep(step, moveFocus) {
+    registrationStep = step === 2 ? 2 : 1;
+    document.getElementById('registrationStep1').hidden = registrationStep !== 1;
+    document.getElementById('registrationStep2').hidden = registrationStep !== 2;
+    document.querySelector('[name="registration_step"]').value = String(registrationStep);
+
+    var title = document.getElementById('registrationHeading');
+
+    var stepCount = document.getElementById('registrationStepCount');
+    stepCount.textContent = registrationStep + '/2';
+    stepCount.setAttribute('aria-label', 'Step ' + registrationStep + ' of 2');
+
+    if (moveFocus) {
+        title.focus();
+        document.querySelector('.register-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+}
+
+function validateRegistrationFields(ids) {
+    var firstInvalid = null;
+    ids.forEach(function (id) {
+        var field = document.getElementById(id);
+        if (field.disabled) {
+            if (field.getAttribute('aria-busy') === 'true') {
+                FormValidation.showError(field, 'Please wait for this location list to finish loading.');
+                if (!firstInvalid) firstInvalid = field;
+            } else {
+                FormValidation.clearError(field);
+            }
+            return;
+        }
+        var valid = FormValidation.validateField(field);
+        if (valid && id === 'name' && !/^[\p{L}\p{M}][\p{L}\p{M} .'\u2019-]*$/u.test(field.value.trim())) {
+            FormValidation.showError(field, 'Please enter a valid name using letters, spaces, periods, apostrophes or hyphens only.');
+            valid = false;
+        }
+        if (!valid && !firstInvalid) firstInvalid = field;
+    });
+    return firstInvalid;
+}
+
+function focusRegistrationField(field) {
+    var focusTarget = field && field.disabled ? document.getElementById('addr_region') : field;
+    if (!focusTarget || focusTarget.disabled) return;
+    focusTarget.focus();
+    focusTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function continueRegistration() {
+    var firstInvalid = validateRegistrationFields(registrationAccountFields);
+    if (firstInvalid) {
+        focusRegistrationField(firstInvalid);
+        return;
+    }
+    setRegistrationStep(2, true);
+}
+
+function showRegistrationStep(step) {
+    setRegistrationStep(step, true);
+}
+
 function clearForm() {
     const form = document.getElementById('registerForm');
     form.reset();
     if (window.FormValidation) FormValidation.clearErrors(form);
-    const pwdInput = document.getElementById('password');
-    const icon = document.getElementById('toggleIcon');
-    if (pwdInput && icon) {
-        pwdInput.type = 'password';
+    form.querySelectorAll('input:not([type="hidden"]), textarea').forEach(function (field) {
+        if (field.type === 'checkbox' || field.type === 'radio') field.checked = false;
+        else field.value = '';
+    });
+    form.querySelectorAll('[data-ph-name]').forEach(function (field) { field.value = ''; });
+    ['password', 'password_confirm'].forEach(function (id) {
+        var field = document.getElementById(id);
+        var icon = document.getElementById(id === 'password' ? 'toggleIcon' : 'toggleIconConfirm');
+        field.type = 'password';
         icon.className = 'fa-solid fa-eye';
-    }
+    });
+    var address = form.querySelector('[data-ph-address]');
+    if (window.PhAddress && address) PhAddress.reset(address);
+    var alert = document.getElementById('registrationErrorAlert');
+    if (alert) alert.hidden = true;
+    setRegistrationStep(1, true);
 }
+
+document.getElementById('registerForm').addEventListener('submit', function (event) {
+    var accountInvalid = validateRegistrationFields(registrationAccountFields);
+    if (accountInvalid) {
+        event.preventDefault();
+        setRegistrationStep(1, true);
+        focusRegistrationField(accountInvalid);
+        return;
+    }
+    if (registrationStep === 1) {
+        event.preventDefault();
+        continueRegistration();
+        return;
+    }
+    var contactInvalid = validateRegistrationFields(registrationContactFields);
+    if (contactInvalid) {
+        event.preventDefault();
+        focusRegistrationField(contactInvalid);
+    }
+});
+
+setRegistrationStep(registrationStep, false);
 </script>
 <script src="../assets/js/form-validation.js"></script>
 <script src="../assets/js/ph-address.js"></script>

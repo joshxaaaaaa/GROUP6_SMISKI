@@ -1,17 +1,18 @@
 <?php
-const STORE_SCHEMA_VERSION = 1;
+const STORE_SCHEMA_VERSION = 3;
 
 const REVIEW_STATUSES = ['pending', 'approved', 'rejected', 'hidden'];
-const REVIEW_MIN_LENGTH = 10;
 const REVIEW_MAX_LENGTH = 1000;
+const REVIEW_TITLE_MAX_LENGTH = 120;
+const REVIEW_PHOTO_MAX_COUNT = 3;
+const REVIEW_PHOTO_MAX_BYTES = 5242880;
 const DISCOUNT_TYPES = ['percentage', 'fixed'];
 const ADMIN_PAGE_SIZE = 10;
 
 const MSG_PHONE_SHORT = 'Please enter a valid phone number.';
 const MSG_CURRENT_PASSWORD = 'Your current password is incorrect.';
 const MSG_PASSWORD_UNCHANGED = 'Your new password must be different from your current password.';
-const MSG_RATING = 'Please select a valid rating.';
-const MSG_REVIEW_EMPTY = 'Please enter your review before submitting.';
+const MSG_RATING = 'Please select a star rating.';
 const MSG_DISCOUNT_VALUE = 'Please enter a valid discount amount.';
 const MSG_DISCOUNT_PERCENT = 'Discount percentage must be between 1% and 100%.';
 const MSG_DISCOUNT_DATES = 'Please enter a valid discount date range.';
@@ -90,22 +91,83 @@ function ensureStoreSchema() {
                 id INT PRIMARY KEY AUTO_INCREMENT,
                 product_id INT NOT NULL,
                 customer_id INT NOT NULL,
+                order_id INT NULL,
                 rating TINYINT NOT NULL,
-                review_text TEXT NOT NULL,
+                review_title VARCHAR(120) NULL,
+                review_text TEXT NULL,
                 status VARCHAR(20) NOT NULL DEFAULT 'pending',
                 moderated_by INT NULL,
                 moderated_at DATETIME NULL,
                 deleted_at DATETIME NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                UNIQUE KEY uniq_review_product_customer (product_id, customer_id),
+                UNIQUE KEY uniq_review_order_customer_product (order_id, customer_id, product_id),
+                KEY idx_review_product_status_rating_created (product_id, status, deleted_at, rating, created_at, id),
                 FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
                 FOREIGN KEY (customer_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
                 FOREIGN KEY (moderated_by) REFERENCES users(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS product_review_images (
+                id INT PRIMARY KEY AUTO_INCREMENT,
+                review_id INT NOT NULL,
+                image_path VARCHAR(255) NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                KEY idx_review_images_review_id (review_id),
+                FOREIGN KEY (review_id) REFERENCES product_reviews(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
     } catch (Exception $e) {
         logAppError('Creating store tables failed', $e);
+        return;
+    }
+
+    try {
+        $columns = [];
+        $columnStmt = $db->query("SELECT COLUMN_NAME, IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_reviews'");
+        foreach ($columnStmt->fetchAll(PDO::FETCH_ASSOC) as $column) {
+            $columns[$column['COLUMN_NAME']] = $column['IS_NULLABLE'];
+        }
+        if (!isset($columns['review_title'])) {
+            $db->exec("ALTER TABLE product_reviews ADD COLUMN review_title VARCHAR(120) NULL AFTER rating");
+        }
+        if (($columns['review_text'] ?? 'YES') !== 'YES') {
+            $db->exec("ALTER TABLE product_reviews MODIFY review_text TEXT NULL");
+        }
+        if (!isset($columns['order_id'])) {
+            $db->exec("ALTER TABLE product_reviews ADD COLUMN order_id INT NULL AFTER customer_id");
+        }
+
+        $db->exec("
+            UPDATE product_reviews r
+            INNER JOIN (
+                SELECT r2.id AS review_id, MIN(o.id) AS order_id
+                FROM product_reviews r2
+                INNER JOIN orders o ON o.customer_id = r2.customer_id AND o.status = 'delivered'
+                INNER JOIN order_items oi ON oi.order_id = o.id AND oi.product_id = r2.product_id
+                WHERE r2.order_id IS NULL
+                GROUP BY r2.id
+            ) matches ON matches.review_id = r.id
+            SET r.order_id = matches.order_id
+        ");
+
+        $oldIndexStmt = $db->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_reviews' AND INDEX_NAME = 'uniq_review_product_customer'");
+        if ((int)$oldIndexStmt->fetchColumn() > 0) {
+            $db->exec("ALTER TABLE product_reviews DROP INDEX uniq_review_product_customer");
+        }
+        $newIndexStmt = $db->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_reviews' AND INDEX_NAME = 'uniq_review_order_customer_product'");
+        if ((int)$newIndexStmt->fetchColumn() === 0) {
+            $db->exec("ALTER TABLE product_reviews ADD UNIQUE KEY uniq_review_order_customer_product (order_id, customer_id, product_id)");
+        }
+
+        $indexStmt = $db->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_reviews' AND INDEX_NAME = 'idx_review_product_status_rating_created'");
+        if ((int)$indexStmt->fetchColumn() === 0) {
+            $db->exec("CREATE INDEX idx_review_product_status_rating_created ON product_reviews (product_id, status, deleted_at, rating, created_at, id)");
+        }
+    } catch (Exception $e) {
+        logAppError('Upgrading product review schema failed', $e);
         return;
     }
 
@@ -320,11 +382,51 @@ function getProductReviewStats($productId) {
     }
 }
 
-function getApprovedReviews($productId, $limit = 20) {
+function getProductReviewRatingCounts($productId) {
+    ensureStoreSchema();
+    $counts = array_fill(1, 5, 0);
+    try {
+        $stmt = getDB()->prepare("SELECT rating, COUNT(*) AS review_count FROM product_reviews WHERE product_id = ? AND status = 'approved' AND deleted_at IS NULL GROUP BY rating");
+        $stmt->execute([(int)$productId]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $rating = (int)$row['rating'];
+            if ($rating >= 1 && $rating <= 5) {
+                $counts[$rating] = (int)$row['review_count'];
+            }
+        }
+    } catch (Exception $e) {
+        logAppError('Loading review rating counts failed', $e);
+    }
+    return $counts;
+}
+
+function getApprovedReviews($productId, $limit = 10, $offset = 0, $rating = null) {
     ensureStoreSchema();
     try {
-        $stmt = getDB()->prepare("SELECT r.rating, r.review_text, r.created_at, u.full_name FROM product_reviews r INNER JOIN users u ON u.id = r.customer_id WHERE r.product_id = ? AND r.status = 'approved' AND r.deleted_at IS NULL ORDER BY r.created_at DESC, r.id DESC LIMIT " . (int)$limit);
-        $stmt->execute([(int)$productId]);
+        $where = "WHERE r.product_id = ? AND r.status = 'approved' AND r.deleted_at IS NULL";
+        $params = [(int)$productId];
+        if (in_array((int)$rating, [1, 2, 3, 4, 5], true)) {
+            $where .= ' AND r.rating = ?';
+            $params[] = (int)$rating;
+        }
+        $limit = max(1, min(100, (int)$limit));
+        $offset = max(0, (int)$offset);
+        $sql = "SELECT r.id, r.product_id, r.customer_id, r.rating, r.review_title, r.review_text, r.created_at, u.full_name,
+                    EXISTS (
+                        SELECT 1
+                        FROM order_items oi
+                        INNER JOIN orders o ON o.id = oi.order_id
+                        WHERE o.customer_id = r.customer_id
+                          AND o.status = 'delivered'
+                          AND oi.product_id = r.product_id
+                    ) AS verified_purchase
+                FROM product_reviews r
+                INNER JOIN users u ON u.id = r.customer_id
+                $where
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT $limit OFFSET $offset";
+        $stmt = getDB()->prepare($sql);
+        $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     } catch (Exception $e) {
         logAppError('Loading reviews failed', $e);
@@ -332,12 +434,173 @@ function getApprovedReviews($productId, $limit = 20) {
     }
 }
 
-function getCustomerReview($customerId, $productId) {
+function getReviewPhotosByReviewIds(array $reviewIds) {
     ensureStoreSchema();
-    $stmt = getDB()->prepare("SELECT * FROM product_reviews WHERE customer_id = ? AND product_id = ?");
-    $stmt->execute([(int)$customerId, (int)$productId]);
+    $reviewIds = array_values(array_unique(array_filter(array_map('intval', $reviewIds), function ($id) {
+        return $id > 0;
+    })));
+    if (!$reviewIds) {
+        return [];
+    }
+    try {
+        $placeholders = implode(',', array_fill(0, count($reviewIds), '?'));
+        $stmt = getDB()->prepare("SELECT id, review_id, image_path, created_at FROM product_review_images WHERE review_id IN ($placeholders) ORDER BY review_id, id");
+        $stmt->execute($reviewIds);
+        $photos = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $photo) {
+            $photos[(int)$photo['review_id']][] = $photo;
+        }
+        return $photos;
+    } catch (Exception $e) {
+        logAppError('Loading review photos failed', $e);
+        return [];
+    }
+}
+
+function getReviewPhotos($reviewId) {
+    $photos = getReviewPhotosByReviewIds([(int)$reviewId]);
+    return $photos[(int)$reviewId] ?? [];
+}
+
+function renderReviewPhotoGallery(array $photos) {
+    if (!$photos) {
+        return '';
+    }
+
+    $html = '';
+    foreach ($photos as $photo) {
+        $path = (string)($photo['image_path'] ?? '');
+        if (strpos($path, 'assets/uploads/review-photos/') !== 0 || strpos($path, '..') !== false) {
+            continue;
+        }
+        $absolutePath = __DIR__ . '/../' . $path;
+        if (!is_file($absolutePath)) {
+            continue;
+        }
+        $url = '../' . $path;
+        $escapedUrl = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+        $html .= '<a class="review-photo-link" href="' . $escapedUrl . '" target="_blank" rel="noopener noreferrer" aria-label="Open customer review photo">';
+        $html .= '<img src="' . $escapedUrl . '" alt="Customer review photo" loading="lazy"></a>';
+    }
+    return $html === '' ? '' : '<div class="review-photo-gallery">' . $html . '</div>';
+}
+
+function validateReviewPhotoUploads(&$error) {
+    $error = null;
+    $files = $_FILES['review_photos'] ?? null;
+    if ($files === null) {
+        return [];
+    }
+
+    if (!is_array($files) || !isset($files['name'], $files['tmp_name'], $files['error'], $files['size'])
+        || !is_array($files['name']) || !is_array($files['tmp_name'])
+        || !is_array($files['error']) || !is_array($files['size'])
+        || !isset($files['type']) || !is_array($files['type'])) {
+        $error = 'Please upload a valid image file.';
+        return [];
+    }
+    if (count($files['name']) > REVIEW_PHOTO_MAX_COUNT) {
+        $error = 'You can upload a maximum of ' . REVIEW_PHOTO_MAX_COUNT . ' images per review.';
+        return [];
+    }
+
+    $allowedTypes = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+    $validated = [];
+    foreach (array_keys($files['name']) as $index) {
+        $uploadError = $files['error'][$index] ?? UPLOAD_ERR_NO_FILE;
+        if ($uploadError === UPLOAD_ERR_NO_FILE) {
+            continue;
+        }
+        if ($uploadError === UPLOAD_ERR_INI_SIZE || $uploadError === UPLOAD_ERR_FORM_SIZE
+            || (int)($files['size'][$index] ?? 0) > REVIEW_PHOTO_MAX_BYTES) {
+            $error = 'The uploaded image exceeds the maximum allowed file size.';
+            return [];
+        }
+        if ($uploadError !== UPLOAD_ERR_OK) {
+            $error = 'Please upload a valid image file.';
+            return [];
+        }
+
+        $fileName = $files['name'][$index] ?? null;
+        $temporaryPath = $files['tmp_name'][$index] ?? null;
+        $clientType = $files['type'][$index] ?? null;
+        $fileSize = $files['size'][$index] ?? null;
+        if (!is_string($fileName) || !is_string($temporaryPath)
+            || !is_string($clientType) || !is_int($fileSize)) {
+            $error = 'Please upload a valid image file.';
+            return [];
+        }
+
+        $singleFile = [
+            'name' => $fileName,
+            'type' => $clientType,
+            'tmp_name' => $temporaryPath,
+            'error' => $uploadError,
+            'size' => $fileSize,
+        ];
+        $_FILES['review_photo_validation'] = $singleFile;
+        $checked = checkImageUpload('review_photo_validation', $allowedTypes, REVIEW_PHOTO_MAX_BYTES);
+        unset($_FILES['review_photo_validation']);
+        if ($checked['error'] !== null) {
+            $error = $checked['error'];
+            return [];
+        }
+
+        $dimensions = @getimagesize($checked['tmp']);
+        if ($dimensions === false || $dimensions[0] > 8000 || $dimensions[1] > 8000
+            || $dimensions[0] * $dimensions[1] > 25000000) {
+            $error = 'Please upload a valid image file.';
+            return [];
+        }
+        $validated[] = $checked;
+    }
+
+    return $validated;
+}
+
+function getCustomerReview($customerId, $productId, $orderId = null) {
+    ensureStoreSchema();
+    if ($orderId !== null) {
+        $stmt = getDB()->prepare("SELECT * FROM product_reviews WHERE customer_id = ? AND product_id = ? AND order_id = ?");
+        $stmt->execute([(int)$customerId, (int)$productId, (int)$orderId]);
+    } else {
+        $stmt = getDB()->prepare("SELECT * FROM product_reviews WHERE customer_id = ? AND product_id = ? ORDER BY id DESC LIMIT 1");
+        $stmt->execute([(int)$customerId, (int)$productId]);
+    }
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     return $row ?: null;
+}
+
+function customerCanReviewDeliveredOrderProduct($customerId, $orderId, $productId) {
+    ensureStoreSchema();
+    $stmt = getDB()->prepare("
+        SELECT 1
+        FROM orders o
+        INNER JOIN order_items oi ON oi.order_id = o.id
+        WHERE o.id = ? AND o.customer_id = ? AND o.status = 'delivered' AND oi.product_id = ?
+        LIMIT 1
+    ");
+    $stmt->execute([(int)$orderId, (int)$customerId, (int)$productId]);
+    return (bool)$stmt->fetchColumn();
+}
+
+function getCustomerReviews($customerId, $limit = 10, $offset = 0) {
+    ensureStoreSchema();
+    try {
+        $limit = max(1, min(100, (int)$limit));
+        $offset = max(0, (int)$offset);
+        $stmt = getDB()->prepare("SELECT r.*, p.name AS product_name, p.status AS product_status
+            FROM product_reviews r
+            INNER JOIN products p ON p.id = r.product_id
+            WHERE r.customer_id = ?
+            ORDER BY r.updated_at DESC, r.id DESC
+            LIMIT $limit OFFSET $offset");
+        $stmt->execute([(int)$customerId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Exception $e) {
+        logAppError('Loading customer reviews failed', $e);
+        return [];
+    }
 }
 
 function customerReceivedProduct($customerId, $productId) {

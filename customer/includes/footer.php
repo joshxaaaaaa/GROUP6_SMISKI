@@ -18,13 +18,13 @@
             <input type="hidden" name="form_token" value="<?= htmlspecialchars(generateFormToken('contact_form')) ?>">
 
             <div class="field">
-                <label for="contact_name">Name</label>
+                <label for="contact_name">Full Name</label>
                 <input type="text" id="contact_name" name="name" required minlength="2" maxlength="100" class="input<?= invalidClass($cErr, 'name') ?>"<?= invalidAttr($cErr, 'name') ?> value="<?= oldValue($cOld, 'name', $_SESSION['user_name'] ?? '') ?>" placeholder="Your name">
                 <?= fieldError($cErr, 'name') ?>
             </div>
 
             <div class="field">
-                <label for="contact_email">Email</label>
+                <label for="contact_email">Email Address</label>
                 <input type="email" id="contact_email" name="email" required maxlength="100" <?= $contactEmailLocked ? 'readonly title="Messages are sent from your account email"' : '' ?> class="input<?= invalidClass($cErr, 'email') ?>"<?= invalidAttr($cErr, 'email') ?> value="<?= $contactEmailLocked ? htmlspecialchars($_SESSION['user_email'] ?? '') : oldValue($cOld, 'email', $_SESSION['user_email'] ?? '') ?>" placeholder="name@example.com">
                 <?= fieldError($cErr, 'email') ?>
             </div>
@@ -68,7 +68,7 @@ function openContactPane() {
 function closeContactPane() {
     document.getElementById('contactModal').classList.remove('active');
 }
-<?php if (!empty($cErr)): ?>
+<?php if (!empty($cErr) || (($_GET['contact'] ?? '') === '1')): ?>
 document.addEventListener('DOMContentLoaded', openContactPane);
 <?php endif; ?>
 </script>

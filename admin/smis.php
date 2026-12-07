@@ -2,10 +2,7 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/smis.php';
 
-if (!isAdminLoggedIn()) {
-    header("Location: login.php");
-    exit;
-}
+requireAdminAccess();
 
 $db = getDB();
 $adminId = (int)$_SESSION['user_id'];

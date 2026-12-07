@@ -30,10 +30,7 @@ if (!empty($searchOrderNum)) {
         $stmt->execute([$searchOrderNum, ctype_digit($searchOrderNum) ? (int)$searchOrderNum : 0]);
         $trackedOrder = $stmt->fetch();
     } else {
-        $_SESSION['redirect_after_login'] = 'orders.php';
-        $_SESSION['login_prompt'] = 'Please log in to track your orders.';
-        header("Location: login.php", true, 303);
-        exit;
+        requireCustomerAccess('orders.php?order_number=' . rawurlencode($searchOrderNum));
     }
 }
 
@@ -63,6 +60,37 @@ function getOrderItems($orderId) {
     $stmt = $db->prepare("SELECT * FROM order_items WHERE order_id = ?");
     $stmt->execute([$orderId]);
     return $stmt->fetchAll();
+}
+
+$itemsByOrder = [];
+$deliveredProductIds = [];
+foreach ($orders as $order) {
+    $orderId = (int)$order['id'];
+    $itemsByOrder[$orderId] = getOrderItems($orderId);
+    if ($isCustomer && strtolower($order['status']) === 'delivered') {
+        foreach ($itemsByOrder[$orderId] as $item) {
+            $deliveredProductIds[] = (int)$item['product_id'];
+        }
+    }
+}
+
+$customerReviewsByOrderProduct = [];
+$deliveredOrderIds = [];
+foreach ($orders as $order) {
+    if ($isCustomer && strtolower($order['status']) === 'delivered') {
+        $deliveredOrderIds[] = (int)$order['id'];
+    }
+}
+$deliveredOrderIds = array_values(array_unique(array_filter($deliveredOrderIds)));
+if ($isCustomer && $deliveredOrderIds) {
+    ensureStoreSchema();
+    $placeholders = implode(',', array_fill(0, count($deliveredOrderIds), '?'));
+    $reviewStmt = $db->prepare("SELECT order_id, product_id, rating, status, deleted_at FROM product_reviews WHERE customer_id = ? AND order_id IN ($placeholders)");
+    $reviewStmt->execute(array_merge([(int)$_SESSION['user_id']], $deliveredOrderIds));
+    foreach ($reviewStmt->fetchAll(PDO::FETCH_ASSOC) as $review) {
+        $key = (int)$review['order_id'] . ':' . (int)$review['product_id'];
+        $customerReviewsByOrderProduct[$key] = $review;
+    }
 }
 
 $selectedOrderId = 0;
@@ -151,7 +179,7 @@ require_once __DIR__ . '/includes/header.php';
             <div>
                 <?php foreach ($orders as $order): ?>
                     <?php
-                    $items = getOrderItems($order['id']);
+                    $items = $itemsByOrder[(int)$order['id']] ?? [];
                     $status = strtolower($order['status']);
 
                     $step1 = true;
@@ -227,6 +255,20 @@ require_once __DIR__ . '/includes/header.php';
                                             </div>
                                             <div style="font-weight:700; font-variant-numeric: tabular-nums;">₱<?= number_format($item['subtotal'], 2) ?></div>
                                         </div>
+                                        <?php if ($isCustomer && $status === 'delivered'): ?>
+                                            <?php $itemReview = $customerReviewsByOrderProduct[(int)$order['id'] . ':' . (int)$item['product_id']] ?? null; ?>
+                                            <div class="order-review-prompt">
+                                                <?php if (!$itemReview): ?>
+                                                    <p>Your order has been delivered! Share your experience by reviewing this product.</p>
+                                                    <a href="product.php?id=<?= (int)$item['product_id'] ?>&order_id=<?= (int)$order['id'] ?>#reviews" class="btn btn-secondary btn-sm">Write a Review</a>
+                                                <?php elseif (!empty($itemReview['deleted_at'])): ?>
+                                                    <span class="tag">Review removed by the store</span>
+                                                <?php else: ?>
+                                                    <span class="tag">Reviewed</span>
+                                                    <a href="product.php?id=<?= (int)$item['product_id'] ?>&order_id=<?= (int)$order['id'] ?>#reviews" class="btn btn-ghost btn-sm">Edit Review</a>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
                                     <?php endforeach; ?>
                                 </div>
                             </div>

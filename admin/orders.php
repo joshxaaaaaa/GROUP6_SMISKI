@@ -4,13 +4,7 @@ ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
 
-if (!isAdminLoggedIn()) {
-    if (isset($_GET['ajax_details']) || isAjaxRequest()) {
-        jsonResponse(401, ['success' => false, 'message' => 'Your session has expired. Please log in again.']);
-    }
-    header("Location: login.php");
-    exit;
-}
+requireAdminAccess();
 
 $db = getDB();
 $message = getFlash('success');

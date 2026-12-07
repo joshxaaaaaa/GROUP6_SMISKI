@@ -12,6 +12,7 @@ CREATE TABLE users (
     password VARCHAR(255) NOT NULL,
     phone VARCHAR(20),
     address TEXT,
+    profile_picture VARCHAR(255) NULL,
     street_address VARCHAR(255) NULL,
     region_code VARCHAR(10) NULL,
     region_name VARCHAR(100) NULL,
@@ -188,6 +189,8 @@ CREATE TABLE activity_logs (
 
 CREATE TABLE contact_messages (
     id INT PRIMARY KEY AUTO_INCREMENT,
+    user_id INT NULL,
+    sender_type ENUM('guest', 'registered_customer') NOT NULL DEFAULT 'guest',
     name VARCHAR(100) NOT NULL,
     email VARCHAR(100) NOT NULL,
     subject VARCHAR(200) NOT NULL,
@@ -197,7 +200,10 @@ CREATE TABLE contact_messages (
     replied_at DATETIME NULL,
     reply_emailed_at DATETIME NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_is_read (is_read)
+    INDEX idx_is_read (is_read),
+    INDEX idx_contact_user (user_id),
+    INDEX idx_contact_sender_type (sender_type),
+    CONSTRAINT fk_contact_messages_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE cart_items (
@@ -226,18 +232,31 @@ CREATE TABLE product_reviews (
     id INT PRIMARY KEY AUTO_INCREMENT,
     product_id INT NOT NULL,
     customer_id INT NOT NULL,
+    order_id INT NULL,
     rating TINYINT NOT NULL,
-    review_text TEXT NOT NULL,
+    review_title VARCHAR(120) NULL,
+    review_text TEXT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     moderated_by INT NULL,
     moderated_at DATETIME NULL,
     deleted_at DATETIME NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uniq_review_product_customer (product_id, customer_id),
+    UNIQUE KEY uniq_review_order_customer_product (order_id, customer_id, product_id),
+    KEY idx_review_product_status_rating_created (product_id, status, deleted_at, rating, created_at, id),
     FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
     FOREIGN KEY (customer_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
     FOREIGN KEY (moderated_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE product_review_images (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    review_id INT NOT NULL,
+    image_path VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_review_images_review_id (review_id),
+    FOREIGN KEY (review_id) REFERENCES product_reviews(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE system_settings (
@@ -294,8 +313,8 @@ END //
 DELIMITER ;
 
 INSERT INTO users (full_name, email, password, phone, role, status) VALUES
-('Administrator', 'admin@admin.com', 'admin123', '09123456789', 'admin', 'active'),
-('System Admin', 'admin@ecommerce.com', 'admin123', '09123456788', 'admin', 'active');
+('Administrator', 'admin@admin.com', '$2y$10$Vz0OArAk1JWPJF72kiRIVOe/SNZjB1qzNUxv7/BgNsqyBnyk4Va2C', '09123456789', 'admin', 'active'),
+('System Admin', 'admin@ecommerce.com', '$2y$10$RHg32NHwtpkBiAjoOPc3buu3jpsp1Tmh/C6h2AnfkiZ23MjA9f.Ue', '09123456788', 'admin', 'active');
 
 INSERT INTO categories (id, name, status) VALUES
 (1, 'Construction Series', 'active'),
@@ -462,7 +481,7 @@ INSERT INTO system_settings (setting_key, setting_value) VALUES
 ('tax_rate', '12'),
 ('loyalty_discount_rate', '5'),
 ('loyalty_min_purchases', '5'),
-('store_schema_version', '1'),
+('store_schema_version', '3'),
 ('smis_enabled', '1'),
 ('smis_retention_days', '90');
 

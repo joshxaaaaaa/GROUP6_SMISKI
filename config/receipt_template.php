@@ -36,7 +36,7 @@ function renderOrderReceiptPdfHtml(array $order, array $items)
         );
     };
 
-    $logoPath = __DIR__ . '/../assets/ecommerce-logo.jpg';
+    $logoPath = __DIR__ . '/../assets/ecommerce-logo.png';
     if (!is_file($logoPath)) {
         throw new RuntimeException('PDF-compatible Project Smiski logo not found.');
     }

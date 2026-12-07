@@ -4,10 +4,7 @@ ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
 
-if (!isAdminLoggedIn()) {
-    header('Location: login.php');
-    exit;
-}
+requireAdminAccess();
 
 $validator = new Validator($_GET);
 $customerId = $validator->id('id');

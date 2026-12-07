@@ -1,10 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
 
-if (!isAdminLoggedIn()) {
-    header("Location: login.php");
-    exit;
-}
+requireAdminAccess();
 
 $db = getDB();
 

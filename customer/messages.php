@@ -6,8 +6,9 @@ require_once '../config/db.php';
 
 $db = getDB();
 
-$isLoggedIn = !empty($_SESSION['user_id']) || !empty($_SESSION['user_email']);
+$isLoggedIn = isCustomerLoggedIn() && !isAdminLoggedIn();
 $userEmail = $_SESSION['user_email'] ?? '';
+$userId = $isLoggedIn ? (int)$_SESSION['user_id'] : 0;
 
 $messageSuccess = $_SESSION['support_flash_success'] ?? '';
 $messageError = $_SESSION['support_flash_error'] ?? '';
@@ -46,12 +47,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         exit;
     } else {
         try {
-            saveSupportMessage($values);
-            $_SESSION['support_flash_success'] = 'Your message has been sent successfully! Our support team will reply here.';
+            saveSupportMessage($values, $userId);
+            $_SESSION['support_flash_success'] = 'Your message has been sent successfully.';
             header("Location: messages.php", true, 303);
             exit;
         } catch (Exception $e) {
-            $messageError = 'Your message was not sent. ' . safeErrorMessage($e, 'Support message save failed');
+            safeErrorMessage($e, 'Support message save failed');
+            $messageError = "We couldn't send your message right now. Please try again later.";
             $reopenForm = true;
             http_response_code(500);
         }
@@ -63,8 +65,8 @@ $supportFormToken = $isLoggedIn ? generateFormToken('support_message') : '';
 $myMessages = [];
 if ($isLoggedIn && !empty($userEmail)) {
     try {
-        $stmt = $db->prepare("SELECT * FROM contact_messages WHERE email = ? ORDER BY id DESC");
-        $stmt->execute([$userEmail]);
+        $stmt = $db->prepare("SELECT * FROM contact_messages WHERE user_id = ? ORDER BY id DESC");
+        $stmt->execute([$userId]);
         $myMessages = $stmt->fetchAll(PDO::FETCH_ASSOC);
     } catch (PDOException $e) {
         $myMessages = [];
@@ -89,6 +91,9 @@ if (file_exists('includes/header.php')) {
         <?php else: ?>
             <a href="login.php" class="btn btn-primary btn-lg">
                 <i class="fa-solid fa-right-to-bracket"></i> Log in to send a message
+            </a>
+            <a href="index.php?contact=1" class="btn btn-secondary btn-lg">
+                <i class="fa-solid fa-envelope"></i> Contact Us as a guest
             </a>
         <?php endif; ?>
     </div>
@@ -218,7 +223,14 @@ if (file_exists('includes/header.php')) {
 </footer>
 
 <script>
-function openContactPane() { document.getElementById('contactPane').style.display = 'flex'; }
+function openContactPane() {
+    const pane = document.getElementById('contactPane');
+    if (pane) {
+        pane.style.display = 'flex';
+    } else {
+        window.location.href = 'index.php?contact=1';
+    }
+}
 function closeContactPane() { document.getElementById('contactPane').style.display = 'none'; }
 
 <?php if ($reopenForm): ?>

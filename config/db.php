@@ -17,11 +17,53 @@ require_once __DIR__ . '/validation.php';
 require_once __DIR__ . '/store.php';
 
 define('DB_HOST', 'localhost');
-define('DB_PORT', '');
+define('DB_PORT', '3307');
 define('DB_USER', 'root');
-define('DB_PASS', '');
-define('DB_NAME', 'ecommerce_activity_db');
+define('DB_PASS', 'offseashore');
+define('DB_NAME', 'db_smiski');
 define('DB_CHARSET', 'utf8mb4');
+
+function seedMissingProductImages(PDO $db) {
+    static $seeded = false;
+    if ($seeded) {
+        return;
+    }
+    $seeded = true;
+
+    $directory = __DIR__ . '/../assets/uploads/products/';
+    $files = glob($directory . '*.{png,jpg,jpeg,webp}', GLOB_BRACE);
+    if (!is_array($files)) {
+        return;
+    }
+
+    $normalize = function ($value) {
+        $value = html_entity_decode((string)$value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $value = function_exists('mb_strtolower') ? mb_strtolower($value, 'UTF-8') : strtolower($value);
+        return preg_replace('/[^a-z0-9]/', '', $value) ?: '';
+    };
+
+    $imageByName = [];
+    foreach ($files as $file) {
+        $stem = pathinfo($file, PATHINFO_FILENAME);
+        $imageByName[$normalize($stem)] = 'assets/uploads/products/' . basename($file);
+    }
+
+    try {
+        $products = $db->query("SELECT id, name, image FROM products")->fetchAll(PDO::FETCH_ASSOC);
+        $update = $db->prepare("UPDATE products SET image = ? WHERE id = ?");
+        foreach ($products as $product) {
+            if (!empty($product['image'])) {
+                continue;
+            }
+            $key = $normalize($product['name']);
+            if (isset($imageByName[$key])) {
+                $update->execute([$imageByName[$key], (int)$product['id']]);
+            }
+        }
+    } catch (PDOException $e) {
+        logAppError('Product image association failed', $e);
+    }
+}
 
 function getDB() {
     static $pdo = null;
@@ -36,12 +78,21 @@ function getDB() {
             $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
         } catch (PDOException $e) {
             logAppError('Database connection failed', $e);
-            if (isAjaxRequest()) {
+            if (isApiRequest()) {
                 jsonResponse(503, ['success' => false, 'message' => MSG_SERVER_ERROR]);
             }
             renderErrorPage(503, MSG_SERVER_ERROR);
             exit;
         }
+        try {
+            $column = $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'profile_picture'")->fetchColumn();
+            if ((int)$column === 0) {
+                $pdo->exec("ALTER TABLE users ADD COLUMN profile_picture VARCHAR(255) NULL AFTER address");
+            }
+        } catch (PDOException $e) {
+            logAppError('Profile picture schema check failed', $e);
+        }
+        seedMissingProductImages($pdo);
     }
     return $pdo;
 }
@@ -60,7 +111,7 @@ function logActivity($userId, $action, $description) {
 
 
 function isCustomerLoggedIn() {
-    return isset($_SESSION['user_id']);
+    return isset($_SESSION['user_id']) && ($_SESSION['user_role'] ?? '') === 'customer';
 }
 
 
@@ -246,7 +297,7 @@ function enforceCurrentPolicyConsent(): void
 
     try {
         if (!hasCurrentPolicyConsent(getDB(), (int)$_SESSION['user_id'])) {
-            if (isAjaxRequest()) {
+            if (isApiRequest()) {
                 jsonResponse(403, [
                     'success' => false,
                     'message' => 'Please review and accept the current Terms of Service and Privacy Policy to continue.',
@@ -263,6 +314,8 @@ function enforceCurrentPolicyConsent(): void
         exit;
     }
 }
+
+enforceRequestAuthorization();
 
 enforceCurrentPolicyConsent();
 

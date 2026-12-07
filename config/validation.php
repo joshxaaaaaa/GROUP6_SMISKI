@@ -79,7 +79,7 @@ function renderErrorPage($status, $message) {
 
 set_exception_handler(function ($e) {
     logAppError('Uncaught exception', $e);
-    if (isAjaxRequest()) {
+    if (isApiRequest()) {
         jsonResponse(500, ['success' => false, 'message' => MSG_SERVER_ERROR]);
     }
     renderErrorPage(500, MSG_SERVER_ERROR);
@@ -91,7 +91,7 @@ register_shutdown_function(function () {
     if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
         logAppError('Fatal error', $err['message'] . ' in ' . $err['file'] . ':' . $err['line']);
         if (!headers_sent()) {
-            if (isAjaxRequest()) {
+            if (isApiRequest()) {
                 http_response_code(500);
                 header('Content-Type: application/json; charset=UTF-8');
                 echo json_encode(['success' => false, 'message' => MSG_SERVER_ERROR]);
@@ -134,7 +134,7 @@ function redirectTo($url) {
 }
 
 function abortRequest($status, $message, $redirect = null, array $errors = []) {
-    if (isAjaxRequest()) {
+    if (isApiRequest()) {
         $payload = ['success' => false, 'message' => $message];
         if ($errors) {
             $payload['errors'] = $errors;
@@ -147,6 +147,323 @@ function abortRequest($status, $message, $redirect = null, array $errors = []) {
     }
     renderErrorPage($status, $message);
     exit;
+}
+
+function isApiRequest() {
+    if (isAjaxRequest()) {
+        return true;
+    }
+    $script = strtolower(basename($_SERVER['SCRIPT_NAME'] ?? ''));
+    if (substr($script, -8) === '_api.php') {
+        return true;
+    }
+    foreach (array_keys($_GET) as $key) {
+        if (strpos(strtolower((string)$key), 'ajax_') === 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function applicationUrl($path) {
+    $appRoot = realpath(__DIR__ . '/..');
+    $documentRoot = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
+    $base = '';
+    if ($appRoot !== false && $documentRoot !== false) {
+        $normalizedRoot = strtolower(str_replace('\\', '/', rtrim($documentRoot, '\\/')));
+        $normalizedApp = strtolower(str_replace('\\', '/', $appRoot));
+        if (strpos($normalizedApp, $normalizedRoot . '/') === 0) {
+            $base = substr(str_replace('\\', '/', $appRoot), strlen($documentRoot));
+        }
+    }
+    if ($base === '') {
+        $script = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
+        foreach (['/admin/', '/customer/'] as $marker) {
+            $position = stripos($script, $marker);
+            if ($position !== false) {
+                $base = substr($script, 0, $position);
+                break;
+            }
+        }
+    }
+    $base = trim(str_replace('\\', '/', $base), '/');
+    return ($base !== '' ? '/' . $base : '') . '/' . ltrim((string)$path, '/');
+}
+
+function requestSection() {
+    $scriptPath = realpath($_SERVER['SCRIPT_FILENAME'] ?? '');
+    if ($scriptPath === false) {
+        return '';
+    }
+    $scriptPath = strtolower(str_replace('\\', '/', $scriptPath));
+    foreach (['admin', 'customer'] as $section) {
+        $sectionPath = realpath(__DIR__ . '/../' . $section);
+        if ($sectionPath !== false) {
+            $prefix = rtrim(strtolower(str_replace('\\', '/', $sectionPath)), '/') . '/';
+            if (strpos($scriptPath, $prefix) === 0) {
+                return $section;
+            }
+        }
+    }
+    return '';
+}
+
+function currentAuthenticationState() {
+    static $state = null;
+    if ($state !== null) {
+        return $state;
+    }
+
+    $hasUserId = array_key_exists('user_id', $_SESSION);
+    $hasRole = array_key_exists('user_role', $_SESSION);
+    if (!$hasUserId && !$hasRole) {
+        return $state = ['status' => 'guest'];
+    }
+
+    $userId = $_SESSION['user_id'] ?? null;
+    $sessionRole = $_SESSION['user_role'] ?? null;
+    if ((!is_int($userId) && !is_string($userId))
+        || !ctype_digit((string)$userId)
+        || (int)$userId < 1
+        || !is_string($sessionRole)
+        || !in_array($sessionRole, ['admin', 'customer'], true)) {
+        invalidateAuthenticationSession();
+        return $state = ['status' => 'invalid'];
+    }
+
+    try {
+        $stmt = getDB()->prepare('SELECT role, status FROM users WHERE id = ? LIMIT 1');
+        $stmt->execute([(int)$userId]);
+        $account = $stmt->fetch(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        logAppError('Authentication session verification failed', $e);
+        return $state = ['status' => 'unavailable'];
+    }
+
+    if (!$account
+        || ($account['status'] ?? '') !== 'active'
+        || ($account['role'] ?? '') !== $sessionRole) {
+        invalidateAuthenticationSession();
+        return $state = ['status' => 'invalid'];
+    }
+    return $state = ['status' => 'authenticated', 'role' => $sessionRole];
+}
+
+function invalidateAuthenticationSession() {
+    $_SESSION = [];
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
+}
+
+function safeCustomerDestination($candidate) {
+    if (!is_string($candidate) || $candidate === '') {
+        return null;
+    }
+    $parts = parse_url($candidate);
+    if ($parts === false
+        || isset($parts['scheme'])
+        || isset($parts['host'])
+        || isset($parts['user'])
+        || isset($parts['pass'])
+        || isset($parts['fragment'])) {
+        return null;
+    }
+
+    $path = $parts['path'] ?? '';
+    $allowed = ['index.php', 'cart.php', 'checkout.php', 'change_password.php', 'orders.php', 'profile.php', 'saved.php', 'messages.php', 'reviews.php', 'receipt.php', 'product.php'];
+    if ($path !== basename($path) || !in_array($path, $allowed, true)) {
+        return null;
+    }
+
+    $query = $parts['query'] ?? '';
+    if (in_array($path, ['orders.php', 'receipt.php', 'product.php'], true)) {
+        parse_str($query, $parameters);
+        if ($path === 'product.php') {
+            if (!isset($parameters['id']) || !is_string($parameters['id']) || !ctype_digit($parameters['id']) || (int)$parameters['id'] < 1) {
+                return null;
+            }
+            $value = $parameters['id'];
+            $allowedKeys = ['id'];
+            if (isset($parameters['order_id'])) {
+                if (!is_string($parameters['order_id']) || !ctype_digit($parameters['order_id']) || (int)$parameters['order_id'] < 1) {
+                    return null;
+                }
+                $allowedKeys[] = 'order_id';
+            }
+            if (count(array_diff(array_keys($parameters), $allowedKeys)) !== 0) {
+                return null;
+            }
+            $safe = $path . '?id=' . (int)$value;
+            if (isset($parameters['order_id'])) {
+                $safe .= '&order_id=' . (int)$parameters['order_id'];
+            }
+            return $safe;
+        }
+        $expectedKey = 'order_number';
+        if (count($parameters) !== 1 || !isset($parameters[$expectedKey]) || !is_string($parameters[$expectedKey])) {
+            return null;
+        }
+        $value = $parameters[$expectedKey];
+        if (in_array($path, ['orders.php', 'receipt.php'], true) && preg_match('/^[A-Za-z0-9-]{1,50}$/', $value)) {
+            return $path . '?order_number=' . rawurlencode($value);
+        }
+        if ($path === 'product.php' && ctype_digit($value) && (int)$value > 0) {
+            return $path . '?id=' . (int)$value;
+        }
+        return null;
+    }
+    return $query === '' ? $path : null;
+}
+
+function customerReturnTargetForRequest() {
+    $page = basename($_SERVER['SCRIPT_NAME'] ?? '');
+    if ($page === 'product.php') {
+        $id = $_GET['id'] ?? '';
+        $orderId = $_POST['order_id'] ?? $_GET['order_id'] ?? '';
+        $destination = 'product.php?id=' . (is_scalar($id) ? (string)$id : '');
+        if (is_scalar($orderId) && ctype_digit((string)$orderId)) {
+            $destination .= '&order_id=' . (int)$orderId;
+        }
+        return safeCustomerDestination($destination);
+    }
+    if ($page === 'orders.php' || $page === 'receipt.php') {
+        $number = $_GET['order_number'] ?? '';
+        return safeCustomerDestination($page . '?order_number=' . (is_scalar($number) ? (string)$number : ''));
+    }
+    return safeCustomerDestination($page);
+}
+
+function authorizationFailure($status, $message, $destination, array $extra = []) {
+    if (isApiRequest()) {
+        jsonResponse($status, ['success' => false, 'message' => $message, 'redirect' => $destination] + $extra);
+    }
+    setFlash('error', $message);
+    redirectTo($destination);
+}
+
+function requireAdminAccess() {
+    $state = currentAuthenticationState();
+    if ($state['status'] === 'unavailable') {
+        if (isApiRequest()) {
+            jsonResponse(503, ['success' => false, 'message' => MSG_SERVER_ERROR]);
+        }
+        renderErrorPage(503, MSG_SERVER_ERROR);
+        exit;
+    }
+    if ($state['status'] === 'invalid') {
+        authorizationFailure(401, 'Your session is no longer valid. Please log in again.', applicationUrl('customer/login.php'));
+    }
+    if ($state['status'] === 'guest') {
+        authorizationFailure(401, 'Please log in with an administrator account to access this page.', applicationUrl('customer/login.php'));
+    }
+    if ($state['role'] !== 'admin') {
+        authorizationFailure(403, 'Access denied. You do not have permission to access this page.', applicationUrl('customer/index.php'));
+    }
+    return true;
+}
+
+function requireCustomerAccess($returnTo = null, array $extra = []) {
+    $state = currentAuthenticationState();
+    if ($state['status'] === 'unavailable') {
+        if (isApiRequest()) {
+            jsonResponse(503, ['success' => false, 'message' => MSG_SERVER_ERROR]);
+        }
+        renderErrorPage(503, MSG_SERVER_ERROR);
+        exit;
+    }
+    if ($state['status'] === 'invalid') {
+        authorizationFailure(401, 'Your session is no longer valid. Please log in again.', applicationUrl('customer/login.php'));
+    }
+    if ($state['status'] === 'guest') {
+        $safeDestination = safeCustomerDestination($returnTo);
+        if ($safeDestination !== null) {
+            $_SESSION['redirect_after_login'] = $safeDestination;
+        }
+        authorizationFailure(401, 'Please log in to access this page.', applicationUrl('customer/login.php'), $extra);
+    }
+    if ($state['role'] !== 'customer') {
+        authorizationFailure(403, 'Access denied. You do not have permission to access this page.', applicationUrl('admin/index.php'));
+    }
+    return true;
+}
+
+function enforceRequestAuthorization() {
+    if (PHP_SAPI === 'cli') {
+        return;
+    }
+
+    $section = requestSection();
+    $page = strtolower(basename($_SERVER['SCRIPT_NAME'] ?? ''));
+    $state = currentAuthenticationState();
+    if ($state['status'] === 'unavailable') {
+        if (isApiRequest()) {
+            jsonResponse(503, ['success' => false, 'message' => MSG_SERVER_ERROR]);
+        }
+        renderErrorPage(503, MSG_SERVER_ERROR);
+        exit;
+    }
+    if ($state['status'] === 'invalid') {
+        $message = 'Your session is no longer valid. Please log in again.';
+        $loginUrl = applicationUrl('customer/login.php');
+        if ($section === 'customer' && $page === 'login.php' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            setFlash('error', $message);
+            return;
+        }
+        authorizationFailure(401, $message, $loginUrl);
+    }
+
+    if ($section === 'admin' && $page !== 'login.php') {
+        requireAdminAccess();
+        return;
+    }
+    if ($section !== 'customer') {
+        return;
+    }
+
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    if (in_array($page, ['profile.php', 'change_password.php', 'checkout.php', 'consent.php', 'receipt.php'], true)) {
+        requireCustomerAccess(customerReturnTargetForRequest());
+        return;
+    }
+    if ($page === 'saved.php') {
+        if ($method === 'POST' && ($state['status'] ?? '') === 'guest'
+            && ($_POST['action'] ?? '') === 'save'
+            && is_string($_POST['product_id'] ?? null)
+            && ctype_digit($_POST['product_id'])
+            && (int)$_POST['product_id'] > 0
+            && isValidCsrfToken($_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
+            try {
+                if (findSavableProduct((int)$_POST['product_id'])) {
+                    $_SESSION['pending_saved_product'] = (int)$_POST['product_id'];
+                }
+            } catch (Throwable $e) {
+                logAppError('Checking product before login failed', $e);
+            }
+        }
+        requireCustomerAccess('saved.php', ['loginRequired' => true, 'loginUrl' => applicationUrl('customer/login.php')]);
+        return;
+    }
+    if ($page === 'messages.php' && $method === 'POST' && ($_POST['action'] ?? '') === 'send_message') {
+        requireCustomerAccess('messages.php');
+        return;
+    }
+    if ($page === 'product.php' && $method === 'POST'
+        && in_array($_POST['action'] ?? '', ['submit_review', 'update_review', 'delete_review'], true)) {
+        requireCustomerAccess(customerReturnTargetForRequest());
+        return;
+    }
+    if ($page === 'reviews.php') {
+        requireCustomerAccess('reviews.php');
+        return;
+    }
+    if ($page === 'smis_api.php' && $method === 'POST' && ($_POST['action'] ?? '') === 'handoff') {
+        requireCustomerAccess('messages.php');
+        return;
+    }
+    if ($page === 'cart.php' && $method === 'POST' && ($state['role'] ?? '') === 'admin') {
+        authorizationFailure(403, 'Access denied. You do not have permission to access this page.', applicationUrl('customer/index.php'));
+    }
 }
 
 function setFlash($type, $message) {
@@ -183,7 +500,7 @@ function enforceActiveCustomerAccount() {
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_regenerate_id(true);
     }
-    if (isAjaxRequest()) {
+    if (isApiRequest()) {
         jsonResponse(401, ['success' => false, 'message' => $message, 'redirect' => 'login.php']);
     }
     setFlash('error', $message);
@@ -663,18 +980,25 @@ function isMessageRateLimited($email, $max = 5) {
 function validateSupportMessage(array $input, $accountEmail = null) {
     $v = new Validator($input);
     $values = [
-        'name'    => $v->personName('name'),
-        'email'   => $accountEmail !== null ? strtolower((string)$accountEmail) : $v->email('email'),
-        'subject' => $v->text('subject', ['required' => true, 'min' => 3, 'max' => 200]),
-        'message' => $v->message('message', ['required' => true, 'min' => 10, 'max' => 2000,
+        'name'    => $v->personName('name', ['emptyMessage' => 'Please enter your full name.']),
+        'email'   => $accountEmail !== null ? strtolower((string)$accountEmail) : $v->email('email', ['emptyMessage' => 'Please enter a valid email address.']),
+        'subject' => $v->text('subject', ['required' => true, 'emptyMessage' => 'Please enter a subject.', 'min' => 3, 'max' => 200]),
+        'message' => $v->message('message', ['required' => true, 'emptyMessage' => 'Please enter your message.', 'min' => 10, 'max' => 2000,
                         'minMessage' => 'Please describe your concern in at least 10 characters.']),
     ];
     return [$values, $v->errors()];
 }
 
-function saveSupportMessage(array $values) {
-    $stmt = getDB()->prepare("INSERT INTO contact_messages (name, email, subject, message) VALUES (?, ?, ?, ?)");
-    $stmt->execute([$values['name'], $values['email'], $values['subject'], $values['message']]);
+function saveSupportMessage(array $values, $userId = null) {
+    $userId = $userId !== null ? (int)$userId : null;
+    if ($userId !== null && $userId < 1) {
+        $userId = null;
+    }
+    $senderType = $userId !== null ? 'registered_customer' : 'guest';
+    $db = getDB();
+    $stmt = $db->prepare("INSERT INTO contact_messages (user_id, sender_type, name, email, subject, message) VALUES (?, ?, ?, ?, ?, ?)");
+    $stmt->execute([$userId, $senderType, $values['name'], $values['email'], $values['subject'], $values['message']]);
+    return (int)$db->lastInsertId();
 }
 
 function regenerateSessionAfterLogin() {
