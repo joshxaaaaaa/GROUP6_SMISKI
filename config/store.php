@@ -809,13 +809,12 @@ function renderProductAvailabilityTag(array $product): string {
     ];
     $icons = [
         'low_stock' => '<path d="m10.3 3.9-8.5 14.5A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.6L13.7 3.9a2 2 0 0 0-3.4 0Z"></path><path d="M12 9v4m0 4h.01"></path>',
-        'out_of_stock' => '<circle cx="12" cy="12" r="9"></circle><path d="m9 9 6 6m0-6-6 6"></path>',
         'pre_order' => '<rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 11h18"></path><path d="m12 13.5.8 1.7 1.9.3-1.4 1.3.3 1.9-1.6-.9-1.6.9.3-1.9-1.4-1.3 1.9-.3z"></path>',
         'restocking' => '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path>',
     ];
     $label = $labels[$state];
     $escapedLabel = htmlspecialchars($label[0], ENT_QUOTES, 'UTF-8');
-    $icon = $state === 'in_stock'
+    $icon = in_array($state, ['in_stock', 'out_of_stock'], true)
         ? '<span class="pc-stock-dot" aria-hidden="true"></span>'
         : '<svg class="pc-stock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $icons[$state] . '</svg>';
 
