@@ -24,6 +24,10 @@ function validateProductInput(PDO $db, Validator $v, $productId = null) {
                                 'message' => 'Please enter a whole number for the stock quantity.',
                                 'minMessage' => 'Stock quantity cannot be negative.',
                                 'maxMessage' => 'Stock quantity must not exceed 100,000.']),
+        'availability_override' => $v->choice('availability_override', ['pre_order', 'restocking'], [
+                                'required' => false,
+                                'message' => MSG_INVALID_CHOICE,
+                            ]),
         'description'    => $v->message('description', ['required' => false, 'max' => 2000]),
     ];
 
@@ -157,8 +161,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($image['present']) {
                     $imagePath = storeCheckedUpload($image, 'products', 'prod');
                 }
-                $stmt = $db->prepare("INSERT INTO products (name, description, category_id, price, stock_quantity, image, status) VALUES (?, ?, ?, ?, ?, ?, 'active')");
-                $stmt->execute([$values['name'], $values['description'], $values['category_id'], $values['price'], $values['stock_quantity'], $imagePath]);
+                $stmt = $db->prepare("INSERT INTO products (name, description, category_id, price, stock_quantity, availability_override, image, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'active')");
+                $stmt->execute([$values['name'], $values['description'], $values['category_id'], $values['price'], $values['stock_quantity'], $values['availability_override'], $imagePath]);
                 logActivity($_SESSION['user_id'], 'PRODUCT_ADDED', "Added new product: " . $values['name']);
                 setFlash('success', 'Product "' . $values['name'] . '" added successfully!');
                 redirectTo('inventory.php');
@@ -219,11 +223,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 if ($image['present']) {
                     $imagePath = storeCheckedUpload($image, 'products', 'prod');
-                    $stmt = $db->prepare("UPDATE products SET name = ?, description = ?, category_id = ?, price = ?, stock_quantity = ?, status = ?, image = ? WHERE id = ?");
-                    $stmt->execute([$values['name'], $values['description'], $values['category_id'], $values['price'], $values['stock_quantity'], $values['status'], $imagePath, $id]);
+                    $stmt = $db->prepare("UPDATE products SET name = ?, description = ?, category_id = ?, price = ?, stock_quantity = ?, availability_override = ?, status = ?, image = ? WHERE id = ?");
+                    $stmt->execute([$values['name'], $values['description'], $values['category_id'], $values['price'], $values['stock_quantity'], $values['availability_override'], $values['status'], $imagePath, $id]);
                 } else {
-                    $stmt = $db->prepare("UPDATE products SET name = ?, description = ?, category_id = ?, price = ?, stock_quantity = ?, status = ? WHERE id = ?");
-                    $stmt->execute([$values['name'], $values['description'], $values['category_id'], $values['price'], $values['stock_quantity'], $values['status'], $id]);
+                    $stmt = $db->prepare("UPDATE products SET name = ?, description = ?, category_id = ?, price = ?, stock_quantity = ?, availability_override = ?, status = ? WHERE id = ?");
+                    $stmt->execute([$values['name'], $values['description'], $values['category_id'], $values['price'], $values['stock_quantity'], $values['availability_override'], $values['status'], $id]);
                 }
                 logActivity($_SESSION['user_id'], 'PRODUCT_UPDATED', "Updated product ID $id: " . $values['name']);
                 setFlash('success', 'Product "' . $values['name'] . '" updated successfully!');
@@ -312,13 +316,14 @@ require_once __DIR__ . '/includes/header.php';
                     <th>Category</th>
                     <th class="num">Price</th>
                     <th>Stock</th>
+                    <th>Availability</th>
                     <th>Status</th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($products)): ?>
-                    <tr><td colspan="8" class="empty-row">No products found in inventory.</td></tr>
+                    <tr><td colspan="9" class="empty-row">No products found in inventory.</td></tr>
                 <?php else: ?>
                     <?php foreach ($products as $index => $p): ?>
                         <?php
@@ -342,6 +347,7 @@ require_once __DIR__ . '/includes/header.php';
                                     <?= $p['stock_quantity'] ?> units
                                 </span>
                             </td>
+                            <td><?= htmlspecialchars($p['availability_override'] === 'pre_order' ? 'Pre-order' : ($p['availability_override'] === 'restocking' ? 'Restocking' : 'Automatic')) ?></td>
                             <td>
                                 <span class="status-pill <?= $p['status'] === 'active' ? 'pill-ok' : 'pill-mute' ?>">
                                     <?= ucfirst($p['status']) ?>
@@ -430,6 +436,15 @@ require_once __DIR__ . '/includes/header.php';
                 </div>
             </div>
             <div class="field">
+                <label for="add_availability_override">Availability override</label>
+                <select id="add_availability_override" name="availability_override" class="select<?= invalidClass($addErrors, 'availability_override') ?>"<?= invalidAttr($addErrors, 'availability_override') ?>>
+                    <option value="" <?= oldValue($addOld ?? [], 'availability_override') === '' ? 'selected' : '' ?>>Automatic (based on stock)</option>
+                    <option value="pre_order" <?= oldValue($addOld ?? [], 'availability_override') === 'pre_order' ? 'selected' : '' ?>>Pre-order</option>
+                    <option value="restocking" <?= oldValue($addOld ?? [], 'availability_override') === 'restocking' ? 'selected' : '' ?>>Restocking</option>
+                </select>
+                <?= fieldError($addErrors, 'availability_override') ?>
+            </div>
+            <div class="field">
                 <label for="add_desc">Description</label>
                 <textarea id="add_desc" name="description" rows="3" maxlength="2000" data-counter class="textarea<?= invalidClass($addErrors, 'description') ?>"<?= invalidAttr($addErrors, 'description') ?>><?= oldValue($addOld ?? [], 'description') ?></textarea>
                 <?= fieldError($addErrors, 'description') ?>
@@ -479,6 +494,15 @@ require_once __DIR__ . '/includes/header.php';
                     <input type="number" step="1" min="0" max="100000" name="stock_quantity" id="edit_stock" required data-msg-min="Stock quantity cannot be negative." data-msg-number="Please enter a whole number for the stock quantity." data-msg-max="Stock quantity must not exceed 100,000." class="input<?= invalidClass($editErrors, 'stock_quantity') ?>"<?= invalidAttr($editErrors, 'stock_quantity') ?>>
                     <?= fieldError($editErrors, 'stock_quantity') ?>
                 </div>
+            </div>
+            <div class="field">
+                <label for="edit_availability_override">Availability override</label>
+                <select name="availability_override" id="edit_availability_override" class="select<?= invalidClass($editErrors, 'availability_override') ?>"<?= invalidAttr($editErrors, 'availability_override') ?>>
+                    <option value="">Automatic (based on stock)</option>
+                    <option value="pre_order">Pre-order</option>
+                    <option value="restocking">Restocking</option>
+                </select>
+                <?= fieldError($editErrors, 'availability_override') ?>
             </div>
             <div class="field">
                 <label for="edit_status">Status</label>
@@ -609,6 +633,7 @@ require_once __DIR__ . '/includes/header.php';
             <div><strong>Category:</strong> <span id="view_category"></span></div>
             <div><strong>Price:</strong> ₱<span id="view_price"></span></div>
             <div><strong>Stock available:</strong> <span id="view_stock"></span> units</div>
+            <div><strong>Availability override:</strong> <span id="view_availability_override"></span></div>
             <div><strong>Status:</strong> <span id="view_status"></span></div>
             <div><strong>Description:</strong> <p id="view_description"></p></div>
         </div>
@@ -626,6 +651,7 @@ function openEditModal(p, keepErrors) {
     document.getElementById('edit_category_id').value = p.category_id;
     document.getElementById('edit_price').value = p.price;
     document.getElementById('edit_stock').value = p.stock_quantity;
+    document.getElementById('edit_availability_override').value = p.availability_override || '';
     document.getElementById('edit_status').value = p.status;
     document.getElementById('edit_description').value = p.description || '';
 
@@ -651,6 +677,7 @@ function openViewModal(p) {
     document.getElementById('view_category').innerText = p.category_name || 'General';
     document.getElementById('view_price').innerText = parseFloat(p.price).toFixed(2);
     document.getElementById('view_stock').innerText = p.stock_quantity;
+    document.getElementById('view_availability_override').innerText = p.availability_override === 'pre_order' ? 'Pre-order' : (p.availability_override === 'restocking' ? 'Restocking' : 'Automatic');
     document.getElementById('view_status').innerText = p.status;
     document.getElementById('view_description').innerText = p.description || 'No description provided.';
     document.getElementById('viewModal').style.display = 'flex';

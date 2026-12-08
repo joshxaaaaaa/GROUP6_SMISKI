@@ -60,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_q
     jsonResponse($status, [
         'success' => $status === 200,
         'cartCount' => array_sum($_SESSION['cart']),
-        'available' => $status === 200 ? max(0, $available - $quantity) : $available,
+        'available' => $status === 200 && $available !== null ? max(0, $available - $quantity) : $available,
         'message' => $status === 200 ? 'Item added to cart!' : $addError,
     ]);
 }
@@ -91,14 +91,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
         exit;
     }
 
-    $stmt = getDB()->prepare("SELECT name, stock_quantity, status FROM products WHERE id = ?");
+    $stmt = getDB()->prepare("SELECT name, stock_quantity, status, availability_override FROM products WHERE id = ?");
     $stmt->execute([$updateId]);
     $product = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$product || ($product['status'] ?? '') !== 'active') {
-        $_SESSION['cart_error'] = 'This product is no longer available. Please remove it from your cart.';
-    } elseif ((int)$product['stock_quantity'] < 1) {
-        $_SESSION['cart_error'] = '"' . $product['name'] . '" is currently out of stock. Please remove it from your cart.';
-    } elseif ($quantity > (int)$product['stock_quantity']) {
+    if (!$product || !smisProductIsPurchasable($product)) {
+        $_SESSION['cart_error'] = ($product ? smisProductAvailabilityMessage($product) : 'This product is no longer available.') . ' Please remove it from your cart.';
+    } elseif (($product['availability_override'] ?? null) === 'pre_order' && $quantity > MAX_PRODUCT_ORDER_QUANTITY) {
+        $_SESSION['cart_error'] = 'A maximum of ' . number_format(MAX_PRODUCT_ORDER_QUANTITY) . ' units may be ordered per product.';
+    } elseif (($product['availability_override'] ?? null) !== 'pre_order' && $quantity > (int)$product['stock_quantity']) {
         $_SESSION['cart_error'] = cartStockMessage($product['stock_quantity']);
     } else {
         $_SESSION['cart'][$updateId] = $quantity;
@@ -138,17 +138,25 @@ $cartError = $_SESSION['cart_error'] ?? '';
 unset($_SESSION['cart_error']);
 
 function cartAddCheck($productId, $quantity = 1) {
-    $stmt = getDB()->prepare("SELECT name, stock_quantity FROM products WHERE id = ? AND status = 'active'");
+    $stmt = getDB()->prepare("SELECT name, stock_quantity, status, availability_override FROM products WHERE id = ?");
     $stmt->execute([$productId]);
     $product = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$product) {
+    if (!$product || ($product['status'] ?? '') !== 'active') {
         return [404, 'Sorry, this product could not be found or is no longer available.', 0];
     }
-    $stock = (int)$product['stock_quantity'];
-    $inCart = (int)($_SESSION['cart'][$productId] ?? 0);
-    if ($stock <= 0) {
-        return [409, '"' . $product['name'] . '" is currently out of stock.', 0];
+    if (!smisProductIsPurchasable($product)) {
+        return [409, smisProductAvailabilityMessage($product), 0];
     }
+    $inCart = (int)($_SESSION['cart'][$productId] ?? 0);
+    if (($product['availability_override'] ?? null) === 'pre_order') {
+        $available = max(0, MAX_PRODUCT_ORDER_QUANTITY - $inCart);
+        if ($quantity > $available) {
+            return [409, 'A maximum of ' . number_format(MAX_PRODUCT_ORDER_QUANTITY) . ' units may be ordered per product.', $available];
+        }
+        return [200, '', $available];
+    }
+
+    $stock = (int)$product['stock_quantity'];
     $available = max(0, $stock - $inCart);
     if ($quantity > $available) {
         return [409, cartStockMessage($available), $available];
@@ -251,20 +259,34 @@ if (!empty($_SESSION['cart'])) {
         $subtotal += $itemSubtotal;
 
         $issue = '';
-        if (($p['status'] ?? 'active') !== 'active') {
-            $issue = 'This product is no longer available. Please remove it from your cart.';
-        } elseif ($qty > (int)$p['stock_quantity']) {
+        if (!smisProductIsPurchasable($p)) {
+            $issue = smisProductAvailabilityMessage($p) . ' Please remove it from your cart.';
+        } elseif (($p['availability_override'] ?? null) === 'pre_order' && $qty > MAX_PRODUCT_ORDER_QUANTITY) {
+            $issue = 'A maximum of ' . number_format(MAX_PRODUCT_ORDER_QUANTITY) . ' units may be ordered per product.';
+        } elseif (($p['availability_override'] ?? null) !== 'pre_order' && $qty > (int)$p['stock_quantity']) {
             $issue = msgInsufficientStock($p['stock_quantity']) . ' Please reduce the quantity.';
         }
         if ($issue !== '') {
             $cartHasIssues = true;
         }
 
+        $availabilityOverride = $p['availability_override'] ?? null;
+        $canPurchase = smisProductIsPurchasable($p);
+        $availabilityLabel = ($p['status'] ?? '') !== 'active'
+            ? 'No longer available'
+            : ($availabilityOverride === 'pre_order'
+                ? 'Pre-order'
+                : ($availabilityOverride === 'restocking'
+                    ? 'Restocking'
+                    : ((int)$p['stock_quantity'] > 0 ? 'In stock: ' . (int)$p['stock_quantity'] : 'Out of stock')));
         $cartItems[] = [
             'id' => $p['id'],
             'name' => $p['name'],
             'price' => $p['price'],
-            'stock' => $p['stock_quantity'] ?? 0,
+            'availability_override' => $availabilityOverride,
+            'availability_label' => $availabilityLabel,
+            'can_purchase' => $canPurchase,
+            'quantity_limit' => $availabilityOverride === 'pre_order' ? MAX_PRODUCT_ORDER_QUANTITY : (int)($p['stock_quantity'] ?? 0),
             'category_name' => $p['category_name'] ?? '',
             'quantity' => $qty,
             'subtotal' => $itemSubtotal,
@@ -333,7 +355,7 @@ if (file_exists('includes/header.php')) {
                     <div class="cart-row">
                         <div class="ci-info">
                             <div class="ci-name"><?= htmlspecialchars($item['name']) ?></div>
-                            <div class="ci-meta">In stock: <?= $item['stock'] ?></div>
+                            <div class="ci-meta"><?= htmlspecialchars($item['availability_label']) ?></div>
                             <?php if (!empty($item['issue'])): ?>
                                 <div class="field-error"><i class="fa-solid fa-circle-exclamation"></i> <span><?= htmlspecialchars($item['issue']) ?></span></div>
                             <?php endif; ?>
@@ -350,9 +372,9 @@ if (file_exists('includes/header.php')) {
                                     <?= csrfField() ?>
                                     <input type="hidden" name="action" value="update_quantity">
                                     <input type="hidden" name="id" value="<?= (int)$item['id'] ?>">
-                                    <input type="number" class="qty qty-input" name="quantity" value="<?= (int)$item['quantity'] ?>" min="1" max="<?= (int)$item['stock'] ?>" step="1" required inputmode="numeric" aria-label="Quantity for <?= htmlspecialchars($item['name']) ?>" onchange="this.form.requestSubmit()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.form.requestSubmit();}" onfocus="this.select()" <?= (int)$item['stock'] < 1 ? 'disabled' : '' ?>>
+                                    <input type="number" class="qty qty-input" name="quantity" value="<?= (int)$item['quantity'] ?>" min="1" max="<?= (int)$item['quantity_limit'] ?>" step="1" required inputmode="numeric" aria-label="Quantity for <?= htmlspecialchars($item['name']) ?>" onchange="this.form.requestSubmit()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.form.requestSubmit();}" onfocus="this.select()" <?= !$item['can_purchase'] ? 'disabled' : '' ?>>
                                 </form>
-                                <?php if ((int)$item['quantity'] >= (int)$item['stock']): ?>
+                                <?php if (!$item['can_purchase'] || (int)$item['quantity'] >= (int)$item['quantity_limit']): ?>
                                     <button type="button" disabled aria-label="Increase quantity">+</button>
                                 <?php else: ?>
                                     <a href="cart.php?action=add&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" aria-label="Increase quantity">+</a>

@@ -44,6 +44,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
 
 $catStmt = $db->query("SELECT * FROM categories WHERE status = 'active' ORDER BY LOWER(name) ASC");
 $categories = $catStmt->fetchAll();
+$seriesLabels = [
+    '@Work Series' => '@Work',
+    'Bath Series' => 'Bath',
+    'Bed Series' => 'Bed',
+    'Birthday Series' => 'Birthday',
+    'Bundle Series' => 'Bundle',
+    'Construction Series' => 'Construction',
+    'Dressing Series' => 'Dressing',
+    'Exercising Series' => 'Exercising',
+];
+$seriesOptions = [];
+foreach ($categories as $category) {
+    if (isset($seriesLabels[$category['name']])) {
+        $seriesOptions[(int)$category['id']] = $seriesLabels[$category['name']];
+    }
+}
 
 $filterNotice = '';
 $rawSearch = $_GET['search'] ?? '';
@@ -56,26 +72,34 @@ if (!is_string($rawSearch) || !mb_check_encoding($search, 'UTF-8')) {
     $filterNotice = 'Search keywords are limited to 100 characters, so your search was shortened.';
 }
 
-$validCategoryIds = array_map('intval', array_column($categories, 'id'));
 $rawCategory = $_GET['category'] ?? '';
 $selectedCategory = 0;
 if (is_string($rawCategory) && $rawCategory !== '' && $rawCategory !== '0') {
-    if (ctype_digit($rawCategory) && in_array((int)$rawCategory, $validCategoryIds, true)) {
+    if (ctype_digit($rawCategory) && isset($seriesOptions[(int)$rawCategory])) {
         $selectedCategory = (int)$rawCategory;
     } else {
-        $filterNotice = 'The selected category does not exist, so all categories are shown.';
+        $filterNotice = 'The selected series is not available, so all series are shown.';
     }
 }
 
-$rawPriceSort = $_GET['price_sort'] ?? '';
-$priceSort = (is_string($rawPriceSort) && in_array($rawPriceSort, ['', 'low_high', 'high_low'], true)) ? $rawPriceSort : '';
-$rawStockStatus = $_GET['stock_status'] ?? '';
-$stockStatus = (is_string($rawStockStatus) && in_array($rawStockStatus, ['', 'in_stock', 'out_of_stock'], true)) ? $rawStockStatus : '';
-if ($priceSort !== $rawPriceSort || $stockStatus !== $rawStockStatus) {
-    $filterNotice = 'Some filter options were invalid and have been reset.';
+$rawSort = $_GET['sort'] ?? $_GET['price_sort'] ?? 'popular';
+$sort = (is_string($rawSort) && in_array($rawSort, ['', 'popular', 'latest', 'low_high', 'high_low'], true))
+    ? ($rawSort === '' ? 'popular' : $rawSort)
+    : 'popular';
+if ($sort !== $rawSort && !($rawSort === '' && $sort === 'popular')) {
+    $filterNotice = 'The selected sort option was invalid and has been reset.';
 }
 
-$sql = "SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON p.category_id = c.id WHERE p.status = 'active'";
+$sql = "SELECT p.*, c.name AS category_name,
+        (SELECT SUM(single.price)
+         FROM products single
+         INNER JOIN categories single_category ON single.category_id = single_category.id
+         WHERE single_category.name = TRIM(REPLACE(p.name, ' Bundle Series', ''))) AS singles_total,
+        (SELECT COALESCE(SUM(oi.quantity), 0)
+         FROM order_items oi
+         INNER JOIN orders o ON o.id = oi.order_id
+         WHERE oi.product_id = p.id AND o.status <> 'cancelled') AS popularity
+        FROM products p LEFT JOIN categories c ON p.category_id = c.id WHERE p.status = 'active'";
 $params = [];
 
 if (!empty($search)) {
@@ -90,18 +114,14 @@ if ($selectedCategory > 0) {
     $params[] = $selectedCategory;
 }
 
-if ($stockStatus === 'in_stock') {
-    $sql .= " AND p.stock_quantity > 0";
-} elseif ($stockStatus === 'out_of_stock') {
-    $sql .= " AND p.stock_quantity <= 0";
-}
-
-if ($priceSort === 'low_high') {
-    $sql .= " ORDER BY p.price ASC";
-} elseif ($priceSort === 'high_low') {
-    $sql .= " ORDER BY p.price DESC";
-} else {
+if ($sort === 'low_high') {
+    $sql .= " ORDER BY p.price ASC, p.created_at DESC";
+} elseif ($sort === 'high_low') {
+    $sql .= " ORDER BY p.price DESC, p.created_at DESC";
+} elseif ($sort === 'latest') {
     $sql .= " ORDER BY p.created_at DESC";
+} else {
+    $sql .= " ORDER BY popularity DESC, p.created_at DESC";
 }
 
 $stmt = $db->prepare($sql);
@@ -110,20 +130,7 @@ $products = $stmt->fetchAll();
 
 require_once __DIR__ . '/includes/header.php';
 ?>
-<?php
-    $pillHref = function ($catId) {
-        $q = [
-            'search'       => $_GET['search'] ?? '',
-            'category'     => $catId ?: '',
-            'price_sort'   => $_GET['price_sort'] ?? '',
-            'stock_status' => $_GET['stock_status'] ?? '',
-        ];
-        $q = array_filter($q, function ($v) { return $v !== '' && $v !== null; });
-        return 'index.php' . ($q ? '?' . http_build_query($q) : '');
-    };
-    $hasFilters = (!empty($search) || $selectedCategory > 0 || !empty($priceSort) || !empty($stockStatus));
-?>
-<div class="container">
+<div class="container catalog-page">
 
     <?php if ($contactSuccess): ?>
         <div class="alert alert-success" role="status">
@@ -146,118 +153,108 @@ require_once __DIR__ . '/includes/header.php';
 
     <?= alertBox('info', $filterNotice) ?>
 
-    <div class="page-head">
-        <div>
-            <h1>All figures</h1>
-            <p>Showing <?= count($products) ?> item<?= count($products) === 1 ? '' : 's' ?><?= $selectedCategory > 0 ? ' in this series' : '' ?>.</p>
-        </div>
-    </div>
+    <header class="catalog-heading">
+        <h1>All SMISKI figures</h1>
+        <p id="productCount" role="status">Showing <?= count($products) ?> product<?= count($products) === 1 ? '' : 's' ?>.</p>
+    </header>
 
-    <nav class="pill-row" aria-label="Filter by series">
-        <a href="<?= htmlspecialchars($pillHref(0)) ?>" class="pill <?= $selectedCategory === 0 ? 'active' : '' ?>">All series</a>
-        <?php foreach ($categories as $cat): ?>
-            <a href="<?= htmlspecialchars($pillHref($cat['id'])) ?>" class="pill <?= $selectedCategory == $cat['id'] ? 'active' : '' ?>"><?= htmlspecialchars($cat['name']) ?></a>
-        <?php endforeach; ?>
-    </nav>
-
-    <form method="GET" action="index.php" class="card toolbar" style="margin: .5rem 0 1.75rem;">
-        <div class="field-search">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="text" name="search" maxlength="100" value="<?= htmlspecialchars($search) ?>" placeholder="Search product name..." class="input" aria-label="Search products">
+    <form method="GET" action="index.php" class="catalog-filters" id="productFilters">
+        <div class="filter-field filter-search">
+            <span class="filter-label filter-label-spacer" aria-hidden="true"></span>
+            <div class="field-search">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <input type="text" id="productSearch" name="search" maxlength="100" value="<?= htmlspecialchars($search) ?>" placeholder="Search figures" aria-label="Search figures" class="input">
+            </div>
         </div>
 
-        <select name="category" class="select" aria-label="Series">
-            <option value="">All Categories (A-Z)</option>
-            <?php foreach ($categories as $cat): ?>
-                <option value="<?= $cat['id'] ?>" <?= $selectedCategory == $cat['id'] ? 'selected' : '' ?>>
-                    <?= htmlspecialchars($cat['name']) ?>
-                </option>
-            <?php endforeach; ?>
-        </select>
+        <div class="filter-field">
+            <label class="filter-label" for="productSeries">Series</label>
+            <select name="category" id="productSeries" class="select">
+                <option value="">All series</option>
+                <?php foreach ($seriesOptions as $categoryId => $seriesLabel): ?>
+                    <option value="<?= $categoryId ?>" <?= $selectedCategory === $categoryId ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($seriesLabel) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
 
-        <select name="price_sort" class="select" aria-label="Sort by price">
-            <option value="">Sort by Price</option>
-            <option value="low_high" <?= $priceSort === 'low_high' ? 'selected' : '' ?>>Price: Lowest to Highest</option>
-            <option value="high_low" <?= $priceSort === 'high_low' ? 'selected' : '' ?>>Price: Highest to Lowest</option>
-        </select>
-
-        <select name="stock_status" class="select" aria-label="Stock status">
-            <option value="">All Stock Status</option>
-            <option value="in_stock" <?= $stockStatus === 'in_stock' ? 'selected' : '' ?>>In Stock Only</option>
-            <option value="out_of_stock" <?= $stockStatus === 'out_of_stock' ? 'selected' : '' ?>>Out of Stock</option>
-        </select>
-
-        <button type="submit" class="btn btn-dark"><i class="fa-solid fa-filter"></i> Apply</button>
-        <?php if ($hasFilters): ?>
-            <a href="index.php" class="btn btn-ghost"><i class="fa-solid fa-rotate-left"></i> Reset</a>
-        <?php endif; ?>
+        <div class="filter-field">
+            <label class="filter-label" for="productSort">Sort by</label>
+            <select name="sort" id="productSort" class="select">
+                <option value="popular" <?= $sort === 'popular' ? 'selected' : '' ?>>Popular</option>
+                <option value="latest" <?= $sort === 'latest' ? 'selected' : '' ?>>Latest arrival</option>
+                <option value="low_high" <?= $sort === 'low_high' ? 'selected' : '' ?>>Price: Low to high</option>
+                <option value="high_low" <?= $sort === 'high_low' ? 'selected' : '' ?>>Price: High to low</option>
+            </select>
+        </div>
     </form>
 
-    <?php if (empty($products)): ?>
-        <div class="card empty-state">
-            <div class="es-icon"><i class="fa-solid fa-box-open"></i></div>
-            <h3>No products found</h3>
-            <p>Try changing your search terms or filter options.</p>
-            <a href="index.php" class="btn btn-primary">Clear filters</a>
-        </div>
-    <?php else: ?>
-        <div class="product-grid">
+    <p id="filterError" class="filter-error" role="alert" hidden></p>
+
+    <div id="productResults" class="product-results" aria-busy="false">
+        <?php if (empty($products)): ?>
+            <div class="card empty-state">
+                <div class="es-icon"><i class="fa-solid fa-box-open"></i></div>
+                <h3>No products found</h3>
+                <p>Try changing your search terms or series.</p>
+                <a href="index.php" class="btn btn-primary clear-filters">Clear filters</a>
+            </div>
+        <?php else: ?>
+            <div class="product-grid">
             <?php foreach ($products as $product): ?>
                 <?php
-                    $isBundle = (
-                        isset($product['category_name']) && (
-                            stripos($product['category_name'], 'Bundle') !== false ||
-                            stripos($product['category_name'], 'Set') !== false
-                        )
-                    ) || (
-                        isset($product['name']) && (
-                            stripos($product['name'], 'Bundle') !== false ||
-                            stripos($product['name'], 'Set') !== false
-                        )
-                    );
+                    $isBundle = strtolower(trim((string)($product['category_name'] ?? ''))) === 'bundle series'
+                        || preg_match('/\s+Bundle Series$/i', (string)($product['name'] ?? '')) === 1;
 
-                    $stockQty = (int)$product['stock_quantity'];
-                    if ($stockQty <= 0)      { $stockClass = 'out'; $stockLabel = 'Sold out'; }
-                    elseif ($stockQty <= 5)  { $stockClass = 'low'; $stockLabel = 'Low stock · ' . $stockQty . ' left'; }
-                    else                     { $stockClass = 'in';  $stockLabel = 'In stock'; }
+                    $availabilityState = smisProductAvailabilityState($product);
+                    $canPurchase = smisProductIsPurchasable($product);
+                    $isImageDimmed = in_array($availabilityState, ['out_of_stock', 'restocking'], true);
+                    $seriesName = $isBundle
+                        ? preg_replace('/\s+Bundle Series$/i', '', (string)$product['name'])
+                        : (string)($product['category_name'] ?? 'General');
+                    $cardTitle = smisProductCardTitle($product, $seriesName, $isBundle);
+                    $bundleFigureCount = 6;
+                    $bundleEachPrice = (float)$product['price'] / $bundleFigureCount;
+                    $bundleSavings = $isBundle ? (float)($product['singles_total'] ?? 0) - (float)$product['price'] : 0;
                 ?>
-                <article class="product-card <?= $stockQty <= 0 ? 'is-soldout' : '' ?>">
-                    <a href="product.php?id=<?= $product['id'] ?>" class="pedestal" aria-label="<?= htmlspecialchars($product['name']) ?>">
+                <article class="product-card<?= $isImageDimmed ? ' is-image-dimmed' : '' ?><?= $isBundle ? ' is-bundle' : '' ?>">
+                    <div class="pedestal">
                         <?php if (!empty($product['image'])): ?>
-                            <img src="../<?= htmlspecialchars($product['image']) ?>" alt="<?= htmlspecialchars($product['name']) ?>" class="product-img">
+                            <img src="../<?= htmlspecialchars($product['image']) ?>" alt="" class="product-img" loading="lazy">
                         <?php else: ?>
-                            <i class="fa-solid fa-box-open ph-icon"></i>
+                            <i class="fa-solid fa-box-open ph-icon" aria-hidden="true"></i>
                         <?php endif; ?>
-                    </a>
+                        <?= renderProductAvailabilityTag($product) ?>
+                    </div>
                     <?= renderSaveButton($product) ?>
 
                     <div class="pc-body">
-                        <div class="pc-top">
-                            <span class="tag"><?= htmlspecialchars($product['category_name'] ?? 'General') ?></span>
-                            <?php if ($isBundle): ?><span class="faint" style="font-size:.74rem;font-weight:600;"><i class="fa-solid fa-layer-group"></i> Bundle</span><?php endif; ?>
+                        <div class="pc-copy">
+                            <span class="pc-eyebrow"><?= htmlspecialchars($seriesName) ?><?= $isBundle ? ' · 6 figures' : '' ?></span>
+                            <h4><a href="product.php?id=<?= (int)$product['id'] ?>" aria-label="<?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($cardTitle) ?></a></h4>
                         </div>
-
-                        <h4><a href="product.php?id=<?= $product['id'] ?>"><?= htmlspecialchars($product['name']) ?></a></h4>
-
-                        <p class="pc-desc"><?= htmlspecialchars($product['description'] ?? '') ?></p>
 
                         <div class="pc-bottom">
                             <div class="pc-price-row">
-                                <span class="price">₱<?= number_format($product['price'], 2) ?></span>
-                                <span class="badge-stock <?= $stockClass ?>"><?= $stockLabel ?></span>
-                            </div>
-
-                            <div class="pc-actions">
-                                <a href="product.php?id=<?= $product['id'] ?>" class="btn btn-secondary">Details</a>
+                                <div class="pc-pricing">
+                                    <span class="price">₱<?= number_format((float)$product['price'], 2) ?></span>
+                                    <?php if ($isBundle): ?>
+                                        <span class="pc-price-secondary">
+                                            <span class="pc-per-figure">₱<?= number_format($bundleEachPrice, 2) ?> each</span>
+                                            <?php if ($bundleSavings > 0): ?><span class="pc-savings">Save ₱<?= number_format($bundleSavings, 2) ?></span><?php endif; ?>
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="pc-price-secondary pc-price-placeholder" aria-hidden="true">&nbsp;</span>
+                                    <?php endif; ?>
+                                </div>
                                 <?php if (function_exists('isAdminLoggedIn') && isAdminLoggedIn()): ?>
-                                    <button disabled class="btn btn-secondary" title="Cart disabled in Admin mode">
-                                        <i class="fa-solid fa-ban"></i> Cart
+                                    <button type="button" class="cart-icon-btn" disabled aria-disabled="true" aria-label="Cart disabled in Admin mode">
+                                        <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
                                     </button>
-                                <?php elseif ($stockQty <= 0): ?>
-                                    <button type="button" disabled class="btn btn-secondary" title="This figure is sold out">Sold out</button>
                                 <?php else: ?>
-                                    <button type="button" class="btn btn-primary" onclick="addToCart(<?= $product['id'] ?>, '<?= htmlspecialchars(addslashes($product['name'])) ?>')">
-                                        <i class="fa-solid fa-cart-plus"></i> Add
+                                    <button type="button" class="cart-icon-btn" aria-label="Add <?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?> to cart" <?= !$canPurchase ? 'disabled aria-disabled="true"' : '' ?> onclick='addToCart(<?= (int)$product['id'] ?>, <?= htmlspecialchars(json_encode($product['name']), ENT_QUOTES, 'UTF-8') ?>, this)'>
+                                        <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
                                     </button>
                                 <?php endif; ?>
                             </div>
@@ -265,9 +262,11 @@ require_once __DIR__ . '/includes/header.php';
                     </div>
                 </article>
             <?php endforeach; ?>
-        </div>
-    <?php endif; ?>
+            </div>
+        <?php endif; ?>
+    </div>
 
 </div>
 
+<script src="../assets/js/product-filters.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/product-filters.js') ?>"></script>
 <?php require_once __DIR__ . '/includes/footer.php'; ?>

@@ -82,6 +82,22 @@ function seedMissingProductImages(PDO $db) {
     }
 }
 
+function ensureProductAvailabilityOverrideColumn(PDO $db): void {
+    $column = $db->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products' AND COLUMN_NAME = 'availability_override'");
+    $column->execute();
+    if ((int)$column->fetchColumn() === 0) {
+        $db->exec("ALTER TABLE products ADD COLUMN availability_override ENUM('pre_order', 'restocking') NULL DEFAULT NULL AFTER stock_quantity");
+    }
+}
+
+function ensureOrderItemStockDeductedQuantityColumn(PDO $db): void {
+    $column = $db->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'order_items' AND COLUMN_NAME = 'stock_deducted_quantity'");
+    $column->execute();
+    if ((int)$column->fetchColumn() === 0) {
+        $db->exec("ALTER TABLE order_items ADD COLUMN stock_deducted_quantity INT NULL DEFAULT NULL AFTER quantity");
+    }
+}
+
 function getDB() {
     static $pdo = null;
     if ($pdo === null) {
@@ -108,6 +124,18 @@ function getDB() {
             }
         } catch (PDOException $e) {
             logAppError('Profile picture schema check failed', $e);
+        }
+        try {
+            ensureProductAvailabilityOverrideColumn($pdo);
+        } catch (PDOException $e) {
+            logAppError('Product availability schema migration failed', $e);
+            throw $e;
+        }
+        try {
+            ensureOrderItemStockDeductedQuantityColumn($pdo);
+        } catch (PDOException $e) {
+            logAppError('Order inventory schema migration failed', $e);
+            throw $e;
         }
         seedMissingProductImages($pdo);
     }

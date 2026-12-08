@@ -282,11 +282,16 @@ if ($globalFlashSuccess !== '' || $globalFlashError !== ''):
 <script>
 window.CSRF_TOKEN = <?= json_encode(csrfToken()) ?>;
 
-function addToCart(productId, productName) {
+function addToCart(productId, productName, button) {
     const id = parseInt(productId, 10);
     if (!id || id < 1) {
         showToast(productName, 'This operation cannot be completed. Please check your input.');
         return;
+    }
+    if (button) {
+        if (button.disabled || button.getAttribute('aria-busy') === 'true') return;
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
     }
     fetch('cart.php?action=add&id=' + id + '&ajax=1&csrf_token=' + encodeURIComponent(window.CSRF_TOKEN), {
         headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
@@ -299,15 +304,40 @@ function addToCart(productId, productName) {
                 badges.forEach(b => b.textContent = data.cartCount);
             }
             if (data.success) {
+                if (button) {
+                    button.classList.add('is-success');
+                    const icon = button.querySelector('i');
+                    if (icon) {
+                        icon.className = 'fa-solid fa-check';
+                    }
+                    clearTimeout(button.cartStateTimer);
+                    button.cartStateTimer = setTimeout(() => {
+                        button.classList.remove('is-success');
+                        if (icon) icon.className = 'fa-solid fa-cart-plus';
+                        button.removeAttribute('aria-busy');
+                        button.disabled = false;
+                    }, 1000);
+                }
                 showToast(productName);
             } else {
+                resetCartButton(button);
                 showToast(productName, data.message || 'Unable to add this item to your cart.');
             }
         })
         .catch(err => {
             console.error('Add to cart error:', err);
+            resetCartButton(button);
             showToast(productName, 'Something went wrong. Please check your connection and try again.');
         });
+}
+
+function resetCartButton(button) {
+    if (!button) return;
+    button.classList.remove('is-success');
+    const icon = button.querySelector('i');
+    if (icon) icon.className = 'fa-solid fa-cart-plus';
+    button.removeAttribute('aria-busy');
+    button.disabled = false;
 }
 
 function showToast(productName, errorMessage) {

@@ -62,7 +62,7 @@ function orderDeliveryConfirmationError(array $order) {
 }
 
 function restoreOrderStock(PDO $db, $orderId) {
-    $items = $db->prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ?");
+    $items = $db->prepare("SELECT product_id, COALESCE(stock_deducted_quantity, quantity) AS quantity FROM order_items WHERE order_id = ?");
     $items->execute([$orderId]);
     $stockStmt = $db->prepare("UPDATE products SET stock_quantity = stock_quantity + ? WHERE id = ?");
     foreach ($items->fetchAll() as $it) {

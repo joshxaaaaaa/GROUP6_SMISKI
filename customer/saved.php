@@ -146,67 +146,72 @@ require_once __DIR__ . '/includes/header.php';
                 <ul class="product-grid saved-grid" id="savedGrid" aria-label="Saved products">
                     <?php foreach ($savedProducts as $item): ?>
                         <?php
-                            [$stockClass, $stockLabel] = savedAvailability($item);
                             $isActive = $item['status'] === 'active';
-                            $inStock = $isActive && (int)$item['stock_quantity'] > 0;
+                            $availabilityState = smisProductAvailabilityState($item);
+                            $canPurchase = smisProductIsPurchasable($item);
+                            $isImageDimmed = in_array($availabilityState, ['out_of_stock', 'restocking'], true);
+                            $isBundle = strtolower(trim((string)($item['category_name'] ?? ''))) === 'bundle series'
+                                || preg_match('/\s+Bundle Series$/i', (string)($item['name'] ?? '')) === 1;
+                            $seriesName = $isBundle
+                                ? preg_replace('/\s+Bundle Series$/i', '', (string)$item['name'])
+                                : (string)($item['category_name'] ?? 'General');
+                            $cardTitle = smisProductCardTitle($item, $seriesName, $isBundle);
+                            $bundleEachPrice = (float)$item['price'] / 6;
+                            $bundleSavings = $isBundle ? (float)($item['singles_total'] ?? 0) - (float)$item['price'] : 0;
                             $detailUrl = 'product.php?id=' . (int)$item['id'];
                             $savedOn = !empty($item['saved_at']) ? date('M j, Y', strtotime($item['saved_at'])) : '';
                         ?>
-                        <li class="product-card saved-item<?= $inStock ? '' : ' is-soldout' ?><?= $isActive ? '' : ' is-unavailable' ?>" data-product-id="<?= (int)$item['id'] ?>">
-                            <?php if ($isActive): ?>
-                                <a href="<?= $detailUrl ?>" class="pedestal" tabindex="-1" aria-hidden="true">
-                            <?php else: ?>
-                                <div class="pedestal">
-                            <?php endif; ?>
+                        <li class="product-card saved-item<?= $isImageDimmed ? ' is-image-dimmed' : '' ?><?= $isActive ? '' : ' is-unavailable' ?><?= $isBundle ? ' is-bundle' : '' ?>" data-product-id="<?= (int)$item['id'] ?>">
+                            <div class="pedestal">
                                 <?php if (!empty($item['image'])): ?>
                                     <img src="../<?= htmlspecialchars($item['image']) ?>" alt="" class="product-img" loading="lazy">
                                 <?php else: ?>
                                     <i class="fa-solid fa-box-open ph-icon" aria-hidden="true"></i>
                                 <?php endif; ?>
-                            <?= $isActive ? '</a>' : '</div>' ?>
+                                <?= renderProductAvailabilityTag($item) ?>
+                            </div>
+                            <?= renderSaveButton($item) ?>
 
                             <div class="pc-body">
-                                <div class="pc-top">
-                                    <span class="tag"><?= htmlspecialchars($item['category_name'] ?? 'General') ?></span>
-                                    <span class="badge-stock <?= $stockClass ?>"><?= htmlspecialchars($stockLabel) ?></span>
-                                </div>
-
-                                <h4>
+                                <div class="pc-copy">
+                                    <span class="pc-eyebrow"><?= htmlspecialchars($seriesName) ?><?= $isBundle ? ' · 6 figures' : '' ?></span>
+                                    <h4>
                                     <?php if ($isActive): ?>
-                                        <a href="<?= $detailUrl ?>"><?= htmlspecialchars($item['name']) ?></a>
+                                        <a href="<?= $detailUrl ?>" aria-label="<?= htmlspecialchars($item['name'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($cardTitle) ?></a>
                                     <?php else: ?>
-                                        <?= htmlspecialchars($item['name']) ?>
+                                        <?= htmlspecialchars($cardTitle) ?>
                                     <?php endif; ?>
-                                </h4>
-                                <?php if ($savedOn !== ''): ?>
-                                    <p class="saved-date">Saved <?= htmlspecialchars($savedOn) ?></p>
-                                <?php endif; ?>
+                                    </h4>
+                                    <?php if ($savedOn !== ''): ?>
+                                        <p class="saved-date">Saved <?= htmlspecialchars($savedOn) ?></p>
+                                    <?php else: ?>
+                                        <p class="saved-date" aria-hidden="true">&nbsp;</p>
+                                    <?php endif; ?>
+                                </div>
 
                                 <div class="pc-bottom">
                                     <div class="pc-price-row">
-                                        <span class="price">₱<?= number_format((float)$item['price'], 2) ?></span>
-                                    </div>
-                                    <?php if ($isActive): ?>
-                                        <div class="pc-actions">
-                                            <a href="<?= $detailUrl ?>" class="btn btn-secondary">Details</a>
-                                            <?php if ($inStock): ?>
-                                                <button type="button" class="btn btn-primary" onclick="addToCart(<?= (int)$item['id'] ?>, <?= htmlspecialchars(json_encode($item['name']), ENT_QUOTES) ?>)">
-                                                    <i class="fa-solid fa-cart-plus" aria-hidden="true"></i> Add
-                                                </button>
+                                        <div class="pc-pricing">
+                                            <span class="price">₱<?= number_format((float)$item['price'], 2) ?></span>
+                                            <?php if ($isBundle): ?>
+                                                <span class="pc-price-secondary">
+                                                    <span class="pc-per-figure">₱<?= number_format($bundleEachPrice, 2) ?> each</span>
+                                                    <?php if ($bundleSavings > 0): ?><span class="pc-savings">Save ₱<?= number_format($bundleSavings, 2) ?></span><?php endif; ?>
+                                                </span>
                                             <?php else: ?>
-                                                <button type="button" class="btn btn-secondary" disabled>Sold out</button>
+                                                <span class="pc-price-secondary pc-price-placeholder" aria-hidden="true">&nbsp;</span>
                                             <?php endif; ?>
                                         </div>
-                                    <?php endif; ?>
-                                    <form method="POST" action="saved.php" class="save-form saved-remove-form" data-product-id="<?= (int)$item['id'] ?>" data-product-name="<?= htmlspecialchars($item['name']) ?>">
-                                        <?= csrfField() ?>
-                                        <input type="hidden" name="action" value="remove">
-                                        <input type="hidden" name="product_id" value="<?= (int)$item['id'] ?>">
-                                        <input type="hidden" name="return_to" value="saved.php">
-                                        <button type="submit" class="btn btn-ghost btn-sm btn-block saved-remove" aria-label="Remove <?= htmlspecialchars($item['name']) ?> from saved list">
-                                            <i class="fa-solid fa-heart-crack" aria-hidden="true"></i> Remove
-                                        </button>
-                                    </form>
+                                        <?php if ($canPurchase): ?>
+                                            <button type="button" class="cart-icon-btn" aria-label="Add <?= htmlspecialchars($item['name'], ENT_QUOTES, 'UTF-8') ?> to cart" onclick='addToCart(<?= (int)$item['id'] ?>, <?= htmlspecialchars(json_encode($item['name']), ENT_QUOTES, 'UTF-8') ?>, this)'>
+                                                <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
+                                            </button>
+                                        <?php else: ?>
+                                            <button type="button" class="cart-icon-btn" disabled aria-disabled="true" aria-label="Add <?= htmlspecialchars($item['name'], ENT_QUOTES, 'UTF-8') ?> to cart">
+                                                <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
+                                            </button>
+                                        <?php endif; ?>
+                                    </div>
                                 </div>
                             </div>
                         </li>

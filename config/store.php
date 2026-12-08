@@ -19,6 +19,8 @@ const MSG_DISCOUNT_DATES = 'Please enter a valid discount date range.';
 const MSG_DISCOUNT_EXPIRED = 'This discount has expired and can no longer be used.';
 const MSG_DISCOUNT_UNAVAILABLE = 'This discount is not available for your order.';
 
+const MAX_PRODUCT_ORDER_QUANTITY = 100000;
+
 function getSetting($key, $default = null) {
     $stmt = getDB()->prepare("SELECT setting_value FROM system_settings WHERE setting_key = ?");
     $stmt->execute([$key]);
@@ -724,7 +726,11 @@ function countSavedProducts($userId) {
 function getSavedProducts($userId) {
     ensureSavedProductsTable();
     $stmt = getDB()->prepare("
-        SELECT p.id, p.name, p.price, p.stock_quantity, p.image, p.status, c.name AS category_name, sp.created_at AS saved_at
+        SELECT p.id, p.name, p.price, p.stock_quantity, p.availability_override, p.image, p.status, c.name AS category_name, sp.created_at AS saved_at,
+               (SELECT SUM(single.price)
+                FROM products single
+                INNER JOIN categories single_category ON single.category_id = single_category.id
+                WHERE single_category.name = TRIM(REPLACE(p.name, ' Bundle Series', ''))) AS singles_total
         FROM saved_products sp
         INNER JOIN products p ON p.id = sp.product_id
         LEFT JOIN categories c ON c.id = p.category_id
@@ -735,18 +741,88 @@ function getSavedProducts($userId) {
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-function savedAvailability(array $product) {
-    $stock = (int)($product['stock_quantity'] ?? 0);
+function smisProductAvailabilityState(array $product): string {
     if (($product['status'] ?? 'active') !== 'active') {
-        return ['out', 'No longer available'];
+        return 'out_of_stock';
     }
+
+    $override = $product['availability_override'] ?? null;
+    if ($override === 'pre_order' || $override === 'restocking') {
+        return $override;
+    }
+
+    $stock = (int)($product['stock_quantity'] ?? 0);
     if ($stock <= 0) {
-        return ['out', 'Sold out'];
+        return 'out_of_stock';
     }
-    if ($stock <= 5) {
-        return ['low', 'Low stock · ' . $stock . ' left'];
+    return $stock <= 5 ? 'low_stock' : 'in_stock';
+}
+
+function smisProductIsPurchasable(array $product): bool {
+    if (($product['status'] ?? 'active') !== 'active') {
+        return false;
     }
-    return ['in', 'In stock'];
+
+    $override = $product['availability_override'] ?? null;
+    return $override === 'pre_order' || ($override !== 'restocking' && (int)($product['stock_quantity'] ?? 0) > 0);
+}
+
+function smisProductAvailabilityMessage(array $product): string {
+    $name = (string)($product['name'] ?? 'This product');
+    if (($product['status'] ?? 'active') !== 'active') {
+        return '"' . $name . '" is no longer available.';
+    }
+    if (($product['availability_override'] ?? null) === 'restocking') {
+        return '"' . $name . '" is currently restocking and cannot be ordered.';
+    }
+    if (smisProductAvailabilityState($product) === 'out_of_stock') {
+        return '"' . $name . '" is currently out of stock.';
+    }
+    return '';
+}
+
+function smisProductCardTitle(array $product, string $seriesName, bool $isBundle): string {
+    if ($isBundle) {
+        return 'Complete bundle';
+    }
+
+    $name = (string)($product['name'] ?? '');
+    $seriesName = trim($seriesName);
+    if ($seriesName !== '') {
+        $quotedSeries = preg_quote($seriesName, '/');
+        $name = preg_replace('/\s*\(\s*' . $quotedSeries . '\s*\)\s*$/iu', '', $name);
+        $name = preg_replace('/^' . $quotedSeries . '\s+/iu', '', $name);
+    }
+    $name = trim($name);
+    return $name !== '' ? $name : (string)($product['name'] ?? '');
+}
+
+function renderProductAvailabilityTag(array $product): string {
+    $state = smisProductAvailabilityState($product);
+    $stock = max(0, (int)($product['stock_quantity'] ?? 0));
+    $labels = [
+        'in_stock' => ['In stock', 'In stock'],
+        'low_stock' => ['Only ' . $stock . ' left', 'Low stock'],
+        'out_of_stock' => ['Out of stock', 'Sold out'],
+        'pre_order' => ['Pre-order', 'Pre-order'],
+        'restocking' => ['Restocking', 'Restock'],
+    ];
+    $icons = [
+        'low_stock' => '<path d="m10.3 3.9-8.5 14.5A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.6L13.7 3.9a2 2 0 0 0-3.4 0Z"></path><path d="M12 9v4m0 4h.01"></path>',
+        'out_of_stock' => '<circle cx="12" cy="12" r="9"></circle><path d="m9 9 6 6m0-6-6 6"></path>',
+        'pre_order' => '<rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 11h18"></path><path d="m12 13.5.8 1.7 1.9.3-1.4 1.3.3 1.9-1.6-.9-1.6.9.3-1.9-1.4-1.3 1.9-.3z"></path>',
+        'restocking' => '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path>',
+    ];
+    $label = $labels[$state];
+    $escapedLabel = htmlspecialchars($label[0], ENT_QUOTES, 'UTF-8');
+    $icon = $state === 'in_stock'
+        ? '<span class="pc-stock-dot" aria-hidden="true"></span>'
+        : '<svg class="pc-stock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $icons[$state] . '</svg>';
+
+    return '<span class="pc-stock-tag is-' . str_replace('_', '-', $state) . '" role="status" aria-label="' . $escapedLabel . '">'
+        . $icon . '<span class="pc-stock-label-full">' . $escapedLabel . '</span><span class="pc-stock-label-short" aria-hidden="true">'
+        .         htmlspecialchars($label[1], ENT_QUOTES, 'UTF-8')
+        . '</span></span>';
 }
 
 function savedReturnTarget($value) {
@@ -779,7 +855,7 @@ function renderSaveButton(array $product, $variant = 'icon') {
             . '<span class="save-label-off">Save to list</span><span class="save-label-on">Saved to list</span>'
             . '</button>';
     } else {
-        $html .= '<button type="submit" class="save-btn save-btn-icon' . ($saved ? ' is-saved' : '') . '" aria-pressed="' . ($saved ? 'true' : 'false') . '" aria-label="' . $esc('Save ' . $name) . '" title="' . ($saved ? 'Remove from saved list' : 'Save to list') . '">'
+        $html .= '<button type="submit" class="save-btn save-btn-icon' . ($saved ? ' is-saved' : '') . '" aria-pressed="' . ($saved ? 'true' : 'false') . '" aria-label="' . $esc($saved ? 'Remove ' . $name . ' from saved list' : 'Save ' . $name) . '" title="' . ($saved ? 'Remove from saved list' : 'Save to list') . '">'
             . '<i class="fa-regular fa-heart save-icon-off" aria-hidden="true"></i><i class="fa-solid fa-heart save-icon-on" aria-hidden="true"></i>'
             . '</button>';
     }

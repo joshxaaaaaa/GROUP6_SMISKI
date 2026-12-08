@@ -33,8 +33,12 @@ if (!$product) {
 
 $stockQuantity = (int)$product['stock_quantity'];
 $cartQuantity = (int)($_SESSION['cart'][$id] ?? 0);
-$productAvailable = $product['status'] === 'active';
-$availableQuantity = $productAvailable ? max(0, $stockQuantity - $cartQuantity) : 0;
+$availabilityState = smisProductAvailabilityState($product);
+$isPreOrder = $availabilityState === 'pre_order';
+$productAvailable = smisProductIsPurchasable($product);
+$availableQuantity = $productAvailable
+    ? ($isPreOrder ? max(0, MAX_PRODUCT_ORDER_QUANTITY - $cartQuantity) : max(0, $stockQuantity - $cartQuantity))
+    : 0;
 
 $isBundle = (
     isset($product['category_name']) && (
@@ -317,10 +321,14 @@ require_once __DIR__ . '/includes/header.php';
 ?>
 <?php
     $stockQty = (int)$product['stock_quantity'];
-    if (!$productAvailable)  { $stockClass = 'out'; $stockLabel = 'Unavailable'; }
-    elseif ($stockQty <= 0)  { $stockClass = 'out'; $stockLabel = 'Sold out'; }
-    elseif ($stockQty <= 5)  { $stockClass = 'low'; $stockLabel = 'Low stock'; }
-    else                     { $stockClass = 'in';  $stockLabel = 'In stock'; }
+    $stockPresentation = [
+        'in_stock' => ['in', 'In stock'],
+        'low_stock' => ['low', 'Low stock'],
+        'out_of_stock' => ['out', 'Out of stock'],
+        'pre_order' => ['in', 'Pre-order'],
+        'restocking' => ['out', 'Restocking'],
+    ];
+    [$stockClass, $stockLabel] = $stockPresentation[$availabilityState];
 ?>
 <div class="container">
 
@@ -359,7 +367,7 @@ require_once __DIR__ . '/includes/header.php';
                 <div>
                     <h4>Availability</h4>
                     <p style="font-weight:600;">
-                        <?= !$productAvailable ? 'No longer available for purchase' : ($stockQuantity > 0 ? ($availableQuantity > 0 ? $availableQuantity . ' units available to add' : 'No additional units available') : 'Out of Stock') ?>
+                        <?= !$productAvailable ? ($availabilityState === 'restocking' ? 'Temporarily unavailable while restocking' : ($availabilityState === 'out_of_stock' && $product['status'] === 'active' ? 'Out of stock' : 'No longer available for purchase')) : ($isPreOrder ? ($availableQuantity > 0 ? 'Available for pre-order' : 'Maximum pre-order quantity reached') : ($stockQuantity > 0 ? ($availableQuantity > 0 ? $availableQuantity . ' units available to add' : 'No additional units available') : 'Out of stock')) ?>
                     </p>
                 </div>
             </div>
@@ -369,7 +377,9 @@ require_once __DIR__ . '/includes/header.php';
                     <i class="fa-solid fa-eye"></i> Admin store preview (purchasing disabled)
                 </button>
             <?php elseif (!$productAvailable): ?>
-                <button disabled class="btn btn-secondary btn-block btn-lg">No longer available for purchase</button>
+                <button disabled class="btn btn-secondary btn-block btn-lg"><?= $availabilityState === 'restocking' ? 'Currently restocking' : ($availabilityState === 'out_of_stock' && $product['status'] === 'active' ? 'Currently out of stock' : 'No longer available for purchase') ?></button>
+            <?php elseif ($isPreOrder && $availableQuantity === 0): ?>
+                <button disabled class="btn btn-secondary btn-block btn-lg">Maximum pre-order quantity reached</button>
             <?php elseif ($availableQuantity > 0): ?>
                     <div id="pdPurchaseControls">
                         <div class="label" style="margin-bottom:.5rem;">Quantity</div>
@@ -397,7 +407,7 @@ require_once __DIR__ . '/includes/header.php';
                     Currently out of stock
                 </button>
             <?php endif; ?>
-            <?php if (!isAdminLoggedIn() && $productAvailable): ?>
+            <?php if (!isAdminLoggedIn() && $product['status'] === 'active'): ?>
                 <div class="pd-save"><?= renderSaveButton($product, 'text') ?></div>
             <?php endif; ?>
         </div>

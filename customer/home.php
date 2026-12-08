@@ -2,7 +2,15 @@
 require_once __DIR__ . '/../config/db.php';
 $db = getDB();
 
-$stmt = $db->query("SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON p.category_id = c.id WHERE p.status = 'active' ORDER BY RAND() LIMIT 8");
+$stmt = $db->query("SELECT p.*, c.name AS category_name,
+                    (SELECT SUM(single.price)
+                     FROM products single
+                     INNER JOIN categories single_category ON single.category_id = single_category.id
+                     WHERE single_category.name = TRIM(REPLACE(p.name, ' Bundle Series', ''))) AS singles_total
+                    FROM products p
+                    LEFT JOIN categories c ON p.category_id = c.id
+                    WHERE p.status = 'active'
+                    ORDER BY RAND() LIMIT 8");
 $featuredProducts = $stmt->fetchAll();
 
 $catStmt = $db->query("
@@ -191,47 +199,59 @@ require_once __DIR__ . '/includes/header.php';
         <div class="product-grid">
             <?php foreach ($featuredProducts as $product): ?>
                 <?php
-                    $isBundle = (
-                        isset($product['category_name']) && (
-                            stripos($product['category_name'], 'Bundle') !== false ||
-                            stripos($product['category_name'], 'Set') !== false
-                        )
-                    ) || (
-                        isset($product['name']) && (
-                            stripos($product['name'], 'Bundle') !== false ||
-                            stripos($product['name'], 'Set') !== false
-                        )
-                    );
+                    $isBundle = strtolower(trim((string)($product['category_name'] ?? ''))) === 'bundle series'
+                        || preg_match('/\s+Bundle Series$/i', (string)($product['name'] ?? '')) === 1;
 
-                    $stockQty = (int)($product['stock_quantity'] ?? 0);
-                    if ($stockQty <= 0)      { $stockClass = 'out'; $stockLabel = 'Sold out'; }
-                    elseif ($stockQty <= 5)  { $stockClass = 'low'; $stockLabel = 'Low stock'; }
-                    else                     { $stockClass = 'in';  $stockLabel = 'In stock'; }
+                    $availabilityState = smisProductAvailabilityState($product);
+                    $canPurchase = smisProductIsPurchasable($product);
+                    $isImageDimmed = in_array($availabilityState, ['out_of_stock', 'restocking'], true);
+                    $seriesName = $isBundle
+                        ? preg_replace('/\s+Bundle Series$/i', '', (string)$product['name'])
+                        : (string)($product['category_name'] ?? 'General');
+                    $cardTitle = smisProductCardTitle($product, $seriesName, $isBundle);
+                    $bundleFigureCount = 6;
+                    $bundleEachPrice = (float)$product['price'] / $bundleFigureCount;
+                    $bundleSavings = $isBundle ? (float)($product['singles_total'] ?? 0) - (float)$product['price'] : 0;
                 ?>
-                <article class="product-card <?= $stockQty <= 0 ? 'is-soldout' : '' ?>">
-                    <a href="product.php?id=<?= htmlspecialchars($product['id']) ?>" class="pedestal" aria-label="<?= htmlspecialchars($product['name']) ?>">
+                <article class="product-card<?= $isImageDimmed ? ' is-image-dimmed' : '' ?><?= $isBundle ? ' is-bundle' : '' ?>">
+                    <div class="pedestal">
                         <?php if (!empty($product['image'])): ?>
-                            <img src="../<?= htmlspecialchars($product['image']) ?>" alt="<?= htmlspecialchars($product['name']) ?>" class="product-img">
+                            <img src="../<?= htmlspecialchars($product['image']) ?>" alt="" class="product-img" loading="lazy">
                         <?php else: ?>
-                            <i class="fa-solid fa-box-open ph-icon"></i>
+                            <i class="fa-solid fa-box-open ph-icon" aria-hidden="true"></i>
                         <?php endif; ?>
-                    </a>
+                        <?= renderProductAvailabilityTag($product) ?>
+                    </div>
                     <?= renderSaveButton($product) ?>
 
                     <div class="pc-body">
-                        <div class="pc-top">
-                            <span class="tag"><?= htmlspecialchars($product['category_name'] ?? 'General') ?></span>
-                            <span class="badge-stock <?= $stockClass ?>"><?= $stockLabel ?></span>
+                        <div class="pc-copy">
+                            <span class="pc-eyebrow"><?= htmlspecialchars($seriesName) ?><?= $isBundle ? ' · 6 figures' : '' ?></span>
+                            <h4><a href="product.php?id=<?= (int)$product['id'] ?>" aria-label="<?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($cardTitle) ?></a></h4>
                         </div>
-
-                        <h4><a href="product.php?id=<?= htmlspecialchars($product['id']) ?>"><?= htmlspecialchars($product['name']) ?></a></h4>
-
                         <div class="pc-bottom">
                             <div class="pc-price-row">
-                                <span class="price">₱<?= number_format($product['price'], 2) ?></span>
-                                <?php if ($isBundle): ?><span class="faint" style="font-size:.78rem;font-weight:600;"><i class="fa-solid fa-layer-group"></i> Bundle</span><?php endif; ?>
+                                <div class="pc-pricing">
+                                    <span class="price">₱<?= number_format((float)$product['price'], 2) ?></span>
+                                    <?php if ($isBundle): ?>
+                                        <span class="pc-price-secondary">
+                                            <span class="pc-per-figure">₱<?= number_format($bundleEachPrice, 2) ?> each</span>
+                                            <?php if ($bundleSavings > 0): ?><span class="pc-savings">Save ₱<?= number_format($bundleSavings, 2) ?></span><?php endif; ?>
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="pc-price-secondary pc-price-placeholder" aria-hidden="true">&nbsp;</span>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if (function_exists('isAdminLoggedIn') && isAdminLoggedIn()): ?>
+                                    <button type="button" class="cart-icon-btn" disabled aria-disabled="true" aria-label="Cart disabled in Admin mode">
+                                        <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
+                                    </button>
+                                <?php else: ?>
+                                    <button type="button" class="cart-icon-btn" aria-label="Add <?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?> to cart" <?= !$canPurchase ? 'disabled aria-disabled="true"' : '' ?> onclick='addToCart(<?= (int)$product['id'] ?>, <?= htmlspecialchars(json_encode($product['name']), ENT_QUOTES, 'UTF-8') ?>, this)'>
+                                        <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
+                                    </button>
+                                <?php endif; ?>
                             </div>
-                            <a href="product.php?id=<?= htmlspecialchars($product['id']) ?>" class="btn btn-secondary btn-block">View details</a>
                         </div>
                     </div>
                 </article>

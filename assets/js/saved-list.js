@@ -57,6 +57,8 @@
             if (button) {
                 button.classList.toggle('is-saved', saved);
                 button.setAttribute('aria-pressed', saved ? 'true' : 'false');
+                var productName = form.getAttribute('data-product-name') || 'product';
+                button.setAttribute('aria-label', saved ? 'Remove ' + productName + ' from saved list' : 'Save ' + productName);
                 if (button.classList.contains('save-btn-icon')) {
                     button.setAttribute('title', saved ? 'Remove from saved list' : 'Save to list');
                 }
@@ -231,6 +233,9 @@
                 if (data.saved) {
                     notify(data.changed ? 'Saved to your list' : 'Already in your saved list', data.productName || productName, true);
                 } else {
+                    if (document.getElementById('savedPage')) {
+                        updateSavedPage(form, data.count);
+                    }
                     notify('Removed from saved list', data.productName || productName, true);
                 }
             })

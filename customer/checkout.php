@@ -54,9 +54,11 @@ foreach ($products as $p) {
     $itemSubtotal = round((float)$p['price'] * $qty, 2);
     $subtotal += $itemSubtotal;
 
-    if (($p['status'] ?? 'active') !== 'active') {
-        $cartProblems[] = '"' . $p['name'] . '" is no longer available.';
-    } elseif ($qty > (int)$p['stock_quantity']) {
+    if (!smisProductIsPurchasable($p)) {
+        $cartProblems[] = smisProductAvailabilityMessage($p);
+    } elseif (($p['availability_override'] ?? null) === 'pre_order' && $qty > MAX_PRODUCT_ORDER_QUANTITY) {
+        $cartProblems[] = '"' . $p['name'] . '": a maximum of ' . number_format(MAX_PRODUCT_ORDER_QUANTITY) . ' units may be ordered per product.';
+    } elseif (($p['availability_override'] ?? null) !== 'pre_order' && $qty > (int)$p['stock_quantity']) {
         $cartProblems[] = '"' . $p['name'] . '": ' . msgInsufficientStock($p['stock_quantity']);
     }
 
@@ -296,18 +298,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $orderId = $db->lastInsertId();
 
-            $itemStmt = $db->prepare("INSERT INTO order_items (order_id, product_id, product_name, quantity, price, subtotal) VALUES (?, ?, ?, ?, ?, ?)");
-            $stockStmt = $db->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND status = 'active' AND stock_quantity >= ?");
-            $stockLeftStmt = $db->prepare("SELECT stock_quantity FROM products WHERE id = ?");
+            $itemStmt = $db->prepare("INSERT INTO order_items (order_id, product_id, product_name, quantity, stock_deducted_quantity, price, subtotal) VALUES (?, ?, ?, ?, ?, ?, ?)");
+            $availabilityStmt = $db->prepare("SELECT name, status, stock_quantity, availability_override FROM products WHERE id = ? FOR UPDATE");
+            $stockStmt = $db->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND status = 'active' AND availability_override IS NULL AND stock_quantity >= ?");
+            $preOrderStockStmt = $db->prepare("UPDATE products SET stock_quantity = GREATEST(0, stock_quantity - ?) WHERE id = ? AND status = 'active' AND availability_override = 'pre_order'");
 
             foreach ($cartItems as $item) {
-                $stockStmt->execute([$item['quantity'], $item['id'], $item['quantity']]);
-                if ($stockStmt->rowCount() === 0) {
-                    $stockLeftStmt->execute([$item['id']]);
-                    $left = max(0, (int)$stockLeftStmt->fetchColumn());
-                    throw new UserFacingException('"' . $item['name'] . '": ' . msgInsufficientStock($left) . ' Please update the quantity in your cart.', 409);
+                $availabilityStmt->execute([$item['id']]);
+                $currentProduct = $availabilityStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$currentProduct || !smisProductIsPurchasable($currentProduct)) {
+                    $message = $currentProduct
+                        ? smisProductAvailabilityMessage($currentProduct)
+                        : '"' . $item['name'] . '" is no longer available.';
+                    throw new UserFacingException($message . ' Please update your cart and try again.', 409);
                 }
-                $itemStmt->execute([$orderId, $item['id'], $item['name'], $item['quantity'], $item['price'], $item['subtotal']]);
+
+                $currentStock = (int)$currentProduct['stock_quantity'];
+                $isPreOrder = ($currentProduct['availability_override'] ?? null) === 'pre_order';
+                if ($isPreOrder && $item['quantity'] > MAX_PRODUCT_ORDER_QUANTITY) {
+                    throw new UserFacingException('A maximum of ' . number_format(MAX_PRODUCT_ORDER_QUANTITY) . ' units may be ordered per product.', 409);
+                }
+                $stockDeductedQuantity = (int)$item['quantity'];
+                if (!$isPreOrder && $item['quantity'] > $currentStock) {
+                    throw new UserFacingException('"' . $currentProduct['name'] . '": ' . msgInsufficientStock($currentStock) . ' Please update the quantity in your cart.', 409);
+                }
+                if ($isPreOrder) {
+                    $stockDeductedQuantity = min((int)$item['quantity'], $currentStock);
+                    if ($stockDeductedQuantity > 0) {
+                        $preOrderStockStmt->execute([$stockDeductedQuantity, $item['id']]);
+                    }
+                } else {
+                    $stockStmt->execute([$item['quantity'], $item['id'], $item['quantity']]);
+                    if ($stockStmt->rowCount() === 0) {
+                        throw new UserFacingException('"' . $currentProduct['name'] . '": ' . msgInsufficientStock($currentStock) . ' Please update the quantity in your cart.', 409);
+                    }
+                }
+                $itemStmt->execute([$orderId, $item['id'], $item['name'], $item['quantity'], $stockDeductedQuantity, $item['price'], $item['subtotal']]);
             }
 
             $db->commit();

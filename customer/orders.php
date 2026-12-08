@@ -99,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
-        $itemsStmt = $db->prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ?");
+        $itemsStmt = $db->prepare("SELECT product_id, COALESCE(stock_deducted_quantity, quantity) AS quantity FROM order_items WHERE order_id = ?");
         $itemsStmt->execute([$orderId]);
         $restoreStockStmt = $db->prepare("UPDATE products SET stock_quantity = stock_quantity + ? WHERE id = ?");
         foreach ($itemsStmt->fetchAll(PDO::FETCH_ASSOC) as $item) {
