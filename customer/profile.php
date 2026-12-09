@@ -37,6 +37,7 @@ $successMessage = getFlash('success');
 $formError = getFlash('error');
 $errors = [];
 $old = [];
+$profileReturnPath = (($_POST['profile_tab'] ?? '') === 'address') ? 'profile.php?tab=address' : 'profile.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
@@ -165,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($name === $account['full_name'] && !$emailChanged && $phone === (string)$account['phone'] && $address === (string)$account['address']
                 && phAddressColumns($phAddress) === phAddressColumns(phAddressFromRow($account))) {
                 setFlash('success', 'No changes were made to your profile.');
-                header("Location: profile.php", true, 303);
+                header("Location: " . $profileReturnPath, true, 303);
                 exit;
             } else {
                 try {
@@ -185,7 +186,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['user_address'] = $address;
                     logActivity($customerId, 'PROFILE_UPDATED', 'Customer updated profile' . ($emailChanged ? ' (email changed to ' . $email . ')' : ''));
                     setFlash('success', 'Your profile has been updated successfully.');
-                    header("Location: profile.php", true, 303);
+                    header("Location: " . $profileReturnPath, true, 303);
                     exit;
                 } catch (PDOException $e) {
                     if ($db->inTransaction()) {
@@ -221,7 +222,16 @@ try {
 
 $form = $old ?: ['full_name' => $account['full_name'], 'email' => $account['email'], 'phone' => $account['phone']] + phAddressFromRow($account);
 $memberSince = date('F j, Y', strtotime($account['created_at']));
-$lastUpdated = !empty($account['updated_at']) ? date('M j, Y g:i A', strtotime($account['updated_at'])) : null;
+$originalAddress = phAddressFromRow($account);
+$profileOriginalValues = [
+    'full_name' => (string)$account['full_name'],
+    'email' => strtolower((string)$account['email']),
+    'phone' => (string)($account['phone'] ?? ''),
+] + $originalAddress;
+$activeProfileTab = ($_GET['tab'] ?? '') === 'address' ? 'address' : 'profile';
+if (array_intersect(['street_address', 'region_code', 'province_code', 'city_code', 'barangay_code'], array_keys($errors))) {
+    $activeProfileTab = 'address';
+}
 $profilePictureUrl = null;
 $storedProfilePicture = (string)($account['profile_picture'] ?? '');
 if ($storedProfilePicture !== '' && strpos($storedProfilePicture, 'assets/uploads/profile-pictures/') === 0 && strpos($storedProfilePicture, '..') === false) {
@@ -233,107 +243,129 @@ if ($storedProfilePicture !== '' && strpos($storedProfilePicture, 'assets/upload
 
 require_once __DIR__ . '/includes/header.php';
 ?>
-<div class="container narrow">
-
-    <div class="page-head" style="margin-bottom: 1rem;">
+<div class="container profile-page">
+    <div class="page-head profile-page-head">
         <div>
             <h1>My profile</h1>
             <p>View your account details and keep your contact and delivery information up to date.</p>
         </div>
     </div>
-    <div style="margin-top: 1.25rem;">
+    <div class="profile-alerts">
         <?= alertBox('success', $successMessage) ?>
         <?= alertBox('error', $formError) ?>
     </div>
 
-    <div class="account-grid">
-
-        <section class="card">
-            <div class="account-id">
-                <button type="button" class="account-avatar account-avatar-button" id="openProfilePicture" aria-label="Open profile picture settings" aria-haspopup="dialog" aria-controls="profilePictureModal" title="Change profile picture">
-                    <?php if ($profilePictureUrl): ?>
-                        <img src="<?= htmlspecialchars($profilePictureUrl) ?>" alt="">
-                    <?php else: ?>
-                        <i class="fa-solid fa-camera"></i>
-                    <?php endif; ?>
-                </button>
-                <div style="min-width: 0;">
+    <div class="profile-layout">
+        <aside class="card profile-sidebar">
+            <div class="account-id profile-identity">
+                <div class="profile-avatar-wrap">
+                    <button type="button" class="account-avatar account-avatar-button" id="openProfilePicture" aria-label="Open profile picture settings" aria-haspopup="dialog" aria-controls="profilePictureModal" title="Change profile picture">
+                        <?php if ($profilePictureUrl): ?>
+                            <img src="<?= htmlspecialchars($profilePictureUrl) ?>" alt="">
+                        <?php else: ?>
+                            <i class="fa-solid fa-user" aria-hidden="true"></i>
+                        <?php endif; ?>
+                    </button>
+                    <button type="button" class="profile-avatar-camera" id="openProfilePictureCamera" aria-label="Change profile picture" aria-haspopup="dialog" aria-controls="profilePictureModal" title="Change profile picture">
+                        <i class="fa-solid fa-camera" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div class="profile-identity-copy">
                     <h3><?= htmlspecialchars($account['full_name']) ?></h3>
-                    <div class="faint" style="font-size: .86rem; word-break: break-all;"><?= htmlspecialchars($account['email']) ?></div>
+                    <div class="faint profile-email"><?= htmlspecialchars($account['email']) ?></div>
                 </div>
             </div>
 
-            <div class="account-row"><span>Member since</span><span><?= htmlspecialchars($memberSince) ?></span></div>
-            <div class="account-row"><span>Account status</span><span><span class="status-pill st-delivered"><?= htmlspecialchars(ucfirst($account['status'])) ?></span></span></div>
-            <div class="account-row"><span>Phone</span><span><?= htmlspecialchars($account['phone'] ?? '') ?></span></div>
-            <div class="account-row"><span>Delivery address</span><span><?= nl2br(htmlspecialchars($account['address'] ?? '')) ?></span></div>
-            <?php if ($lastUpdated): ?>
-                <div class="account-row"><span>Last updated</span><span><?= htmlspecialchars($lastUpdated) ?></span></div>
-            <?php endif; ?>
+            <div class="profile-member-since">
+                <span>Member since</span>
+                <strong><?= htmlspecialchars($memberSince) ?></strong>
+            </div>
 
-            <div class="account-stats">
+            <nav class="profile-tabs" aria-label="Profile sections">
+                <div class="profile-tablist" role="tablist" aria-label="Editable profile sections">
+                    <button type="button" class="profile-tab<?= $activeProfileTab === 'profile' ? ' is-active' : '' ?>" id="profileTab" role="tab" aria-selected="<?= $activeProfileTab === 'profile' ? 'true' : 'false' ?>" aria-controls="profilePanel" tabindex="<?= $activeProfileTab === 'profile' ? '0' : '-1' ?>" data-profile-tab="profile">
+                        <i class="fa-solid fa-user" aria-hidden="true"></i><span>Profile</span>
+                    </button>
+                    <button type="button" class="profile-tab<?= $activeProfileTab === 'address' ? ' is-active' : '' ?>" id="addressTab" role="tab" aria-selected="<?= $activeProfileTab === 'address' ? 'true' : 'false' ?>" aria-controls="addressPanel" tabindex="<?= $activeProfileTab === 'address' ? '0' : '-1' ?>" data-profile-tab="address">
+                        <i class="fa-solid fa-location-dot" aria-hidden="true"></i><span>Address</span>
+                    </button>
+                </div>
+                <a href="change_password.php" class="profile-tab">
+                    <i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>Security</span>
+                </a>
+            </nav>
+        </aside>
+
+        <main class="profile-main">
+            <div class="account-stats profile-stats">
                 <div class="account-stat"><strong><?= (int)$stats['total_orders'] ?></strong><span>Orders</span></div>
-                <div class="account-stat"><strong><?= (int)$stats['delivered_orders'] ?></strong><span>Completed</span></div>
                 <div class="account-stat"><strong><?= (int)$stats['open_orders'] ?></strong><span>In progress</span></div>
+                <div class="account-stat"><strong><?= (int)$stats['delivered_orders'] ?></strong><span>Completed</span></div>
                 <div class="account-stat"><strong><?= $reviewCount ?></strong><span>Reviews</span></div>
             </div>
 
-            <a href="change_password.php" class="btn btn-secondary btn-block" style="margin-top: 1.25rem;">
-                <i class="fa-solid fa-key"></i> Change password
-            </a>
-        </section>
-
-        <section class="card">
-            <h3 class="panel-title"><i class="fa-solid fa-pen-to-square"></i> Edit profile</h3>
-
-            <form method="POST" action="profile.php" id="profileForm">
+            <section class="card profile-content">
+                <form method="POST" action="profile.php" id="profileForm" data-original="<?= htmlspecialchars(json_encode($profileOriginalValues, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>">
                 <?= csrfField() ?>
                 <input type="hidden" name="action" value="update_profile">
-                <div class="field">
-                    <label for="full_name">Full name</label>
-                    <input type="text" id="full_name" name="full_name" required minlength="2" maxlength="100" autocomplete="name" value="<?= oldValue($form, 'full_name') ?>" class="input<?= invalidClass($errors, 'full_name') ?>"<?= invalidAttr($errors, 'full_name') ?>>
-                    <?= fieldError($errors, 'full_name') ?>
+
+                <input type="hidden" name="profile_tab" id="profileTabValue" value="<?= htmlspecialchars($activeProfileTab) ?>">
+
+                <div class="profile-panel-heading">
+                    <h2 id="profileContentTitle"><?= $activeProfileTab === 'address' ? 'Delivery address' : 'Profile details' ?></h2>
+                    <p id="profileContentDescription"><?= $activeProfileTab === 'address' ? 'Keep your delivery location up to date.' : 'Manage the personal details for your account.' ?></p>
                 </div>
 
-                <div class="field">
-                    <label for="email">Email address</label>
-                    <input type="email" id="email" name="email" required maxlength="100" autocomplete="email" data-original="<?= htmlspecialchars(strtolower($account['email'])) ?>" value="<?= oldValue($form, 'email') ?>" class="input<?= invalidClass($errors, 'email') ?>"<?= invalidAttr($errors, 'email') ?>>
-                    <?= fieldError($errors, 'email') ?>
-                    <small class="field-hint">Changing your email also moves your support messages to the new address.</small>
-                </div>
-
-                <div class="field">
-                    <label for="phone">Phone number</label>
-                    <input type="tel" id="phone" name="phone" required data-phone-input inputmode="numeric" pattern="[0-9]{7,15}" maxlength="15" autocomplete="tel" placeholder="09123456789" title="Numbers only (7 to 15 digits)" value="<?= oldValue($form, 'phone') ?>" class="input<?= invalidClass($errors, 'phone') ?>"<?= invalidAttr($errors, 'phone') ?>>
-                    <?= fieldError($errors, 'phone') ?>
-                </div>
-
-                <span class="label">Delivery address</span>
-                <?= renderPhAddressFields(array_intersect_key($form, phAddressBlank()), $errors, ['idPrefix' => 'addr_', 'legacy' => $account['address'] ?? '']) ?>
-
-                <div class="field" id="currentPasswordGroup" style="<?= isset($errors['current_password']) || (($old['email'] ?? strtolower($account['email'])) !== strtolower($account['email'])) ? '' : 'display: none;' ?>">
-                    <label for="current_password">Current password</label>
-                    <div class="input-wrap">
-                        <input type="password" id="current_password" name="current_password" autocomplete="current-password" placeholder="Enter your current password" class="input<?= invalidClass($errors, 'current_password') ?>"<?= invalidAttr($errors, 'current_password') ?>>
-                        <button type="button" class="input-eye" onclick="togglePassword('current_password', 'currentPasswordIcon')" title="Show or hide password" aria-label="Show or hide password">
-                            <i id="currentPasswordIcon" class="fa-solid fa-eye"></i>
-                        </button>
+                <section id="profilePanel" class="profile-tab-panel" role="tabpanel" aria-labelledby="profileTab"<?= $activeProfileTab !== 'profile' ? ' hidden' : '' ?>>
+                    <div class="field">
+                        <label for="full_name">Full name</label>
+                        <input type="text" id="full_name" name="full_name" required minlength="2" maxlength="100" autocomplete="name" value="<?= oldValue($form, 'full_name') ?>" class="input<?= invalidClass($errors, 'full_name') ?>"<?= invalidAttr($errors, 'full_name') ?>>
+                        <?= fieldError($errors, 'full_name') ?>
                     </div>
-                    <?= fieldError($errors, 'current_password') ?>
-                    <small class="field-hint">Required to confirm it's you when you change your email address.</small>
-                </div>
 
-                <div class="btn-row">
-                    <button type="submit" class="btn btn-primary">
+                    <div class="field">
+                        <label for="email">Email address</label>
+                        <input type="email" id="email" name="email" required maxlength="100" autocomplete="email" data-original="<?= htmlspecialchars(strtolower($account['email'])) ?>" value="<?= oldValue($form, 'email') ?>" class="input<?= invalidClass($errors, 'email') ?>"<?= invalidAttr($errors, 'email') ?>>
+                        <?= fieldError($errors, 'email') ?>
+                        <small class="field-hint">Changing your email also moves your support messages to the new address.</small>
+                    </div>
+
+                    <div class="field">
+                        <label for="phone">Phone number</label>
+                        <input type="tel" id="phone" name="phone" required data-phone-input inputmode="numeric" pattern="[0-9]{7,15}" maxlength="15" autocomplete="tel" placeholder="09123456789" title="Numbers only (7 to 15 digits)" value="<?= oldValue($form, 'phone') ?>" class="input<?= invalidClass($errors, 'phone') ?>"<?= invalidAttr($errors, 'phone') ?>>
+                        <?= fieldError($errors, 'phone') ?>
+                    </div>
+
+                    <div class="field" id="currentPasswordGroup" style="<?= isset($errors['current_password']) || (($old['email'] ?? strtolower($account['email'])) !== strtolower($account['email'])) ? '' : 'display: none;' ?>">
+                        <label for="current_password">Current password</label>
+                        <div class="input-wrap">
+                            <input type="password" id="current_password" name="current_password" autocomplete="current-password" placeholder="Enter your current password" class="input<?= invalidClass($errors, 'current_password') ?>"<?= invalidAttr($errors, 'current_password') ?>>
+                            <button type="button" class="input-eye" title="Show password" aria-label="Show password" aria-controls="current_password" aria-pressed="false">
+                                <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <?= fieldError($errors, 'current_password') ?>
+                        <small class="field-hint">Required to confirm it's you when you change your email address.</small>
+                    </div>
+                </section>
+
+                <section id="addressPanel" class="profile-tab-panel" role="tabpanel" aria-labelledby="addressTab"<?= $activeProfileTab !== 'address' ? ' hidden' : '' ?>>
+                    <div class="profile-address-fields">
+                        <?= renderPhAddressFields(array_intersect_key($form, phAddressBlank()), $errors, ['idPrefix' => 'addr_', 'legacy' => $account['address'] ?? '']) ?>
+                    </div>
+                </section>
+
+                <div class="btn-row profile-form-actions">
+                    <button type="submit" class="btn btn-primary profile-save" id="profileSave" disabled>
                         <i class="fa-solid fa-floppy-disk"></i> Save changes
                     </button>
-                    <a href="profile.php" class="btn btn-secondary">
+                    <a href="profile.php" class="btn btn-secondary profile-discard" id="profileDiscard" aria-disabled="true" tabindex="-1">
                         <i class="fa-solid fa-rotate-left"></i> Discard changes
                     </a>
                 </div>
-            </form>
-        </section>
-
+                </form>
+            </section>
+        </main>
     </div>
 </div>
 
@@ -393,6 +425,7 @@ const profilePictureSave = document.getElementById('profilePictureSave');
 const profilePictureSaveLabel = document.getElementById('profilePictureSaveLabel');
 const profilePictureModal = document.getElementById('profilePictureModal');
 const openProfilePicture = document.getElementById('openProfilePicture');
+const openProfilePictureCamera = document.getElementById('openProfilePictureCamera');
 const profilePictureChoose = document.getElementById('profilePictureChoose');
 const profilePictureChooseLabel = profilePictureChoose ? profilePictureChoose.querySelector('span') : null;
 const profilePictureFilename = document.getElementById('profilePictureFilename');
@@ -562,6 +595,9 @@ function profilePictureRequestError(error, operation) {
 if (openProfilePicture) {
     openProfilePicture.addEventListener('click', openProfilePictureModal);
 }
+if (openProfilePictureCamera) {
+    openProfilePictureCamera.addEventListener('click', openProfilePictureModal);
+}
 
 if (profilePictureClose) profilePictureClose.addEventListener('click', closeProfilePictureModal);
 if (profilePictureCancel) profilePictureCancel.addEventListener('click', closeProfilePictureModal);
@@ -697,17 +733,83 @@ if (profilePictureRemoveForm) {
     });
 }
 
-function togglePassword(inputId, iconId) {
-    const input = document.getElementById(inputId);
-    const icon = document.getElementById(iconId);
-    if (input.type === 'password') {
-        input.type = 'text';
-        icon.className = 'fa-solid fa-eye-slash';
-    } else {
-        input.type = 'password';
-        icon.className = 'fa-solid fa-eye';
+(function () {
+    const form = document.getElementById('profileForm');
+    if (!form) return;
+
+    const original = JSON.parse(form.dataset.original);
+    const trackedFields = ['full_name', 'email', 'phone', 'street_address', 'region_code', 'province_code', 'city_code', 'barangay_code'];
+    const saveButton = document.getElementById('profileSave');
+    const discardLink = document.getElementById('profileDiscard');
+    const activeTabInput = document.getElementById('profileTabValue');
+    const title = document.getElementById('profileContentTitle');
+    const description = document.getElementById('profileContentDescription');
+    const tabs = Array.from(document.querySelectorAll('[data-profile-tab]'));
+    const panels = {
+        profile: document.getElementById('profilePanel'),
+        address: document.getElementById('addressPanel')
+    };
+
+    function currentValue(name) {
+        const field = form.elements.namedItem(name);
+        if (!field) return '';
+        const value = String(field.value || '').trim();
+        return name === 'email' ? value.toLowerCase() : value;
     }
-}
+
+    function syncChangedState() {
+        const changed = trackedFields.some(function (name) {
+            const initial = String(original[name] || '').trim();
+            return currentValue(name) !== (name === 'email' ? initial.toLowerCase() : initial);
+        });
+
+        saveButton.disabled = !changed;
+        discardLink.setAttribute('aria-disabled', changed ? 'false' : 'true');
+        discardLink.tabIndex = changed ? 0 : -1;
+        discardLink.classList.toggle('is-disabled', !changed);
+    }
+
+    function selectProfileTab(name, focus) {
+        tabs.forEach(function (tab) {
+            const active = tab.dataset.profileTab === name;
+            tab.classList.toggle('is-active', active);
+            tab.setAttribute('aria-selected', active ? 'true' : 'false');
+            tab.tabIndex = active ? 0 : -1;
+        });
+        Object.keys(panels).forEach(function (key) {
+            panels[key].hidden = key !== name;
+        });
+
+        const addressActive = name === 'address';
+        title.textContent = addressActive ? 'Delivery address' : 'Profile details';
+        description.textContent = addressActive ? 'Keep your delivery location up to date.' : 'Manage the personal details for your account.';
+        activeTabInput.value = name;
+        if (focus) {
+            const selectedTab = tabs.find(function (tab) { return tab.dataset.profileTab === name; });
+            if (selectedTab) selectedTab.focus();
+        }
+    }
+
+    tabs.forEach(function (tab, index) {
+        tab.addEventListener('click', function () {
+            selectProfileTab(tab.dataset.profileTab, false);
+        });
+        tab.addEventListener('keydown', function (event) {
+            if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') return;
+            event.preventDefault();
+            const nextIndex = event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                    ? tabs.length - 1
+                    : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+            selectProfileTab(tabs[nextIndex].dataset.profileTab, true);
+        });
+    });
+
+    form.addEventListener('input', syncChangedState);
+    form.addEventListener('change', syncChangedState);
+    syncChangedState();
+})();
 
 (function () {
     const emailInput = document.getElementById('email');

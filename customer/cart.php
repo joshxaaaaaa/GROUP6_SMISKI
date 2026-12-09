@@ -32,6 +32,97 @@ function cartStockMessage($available) {
     return 'Only ' . max(0, (int)$available) . ' item(s) are available.';
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'undo_remove') {
+    if (isAdminLoggedIn()) {
+        abortRequest(403, MSG_UNAUTHORIZED . ' Shopping is disabled in Admin mode.', 'index.php');
+    }
+    if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
+        abortRequest(403, MSG_SESSION_EXPIRED, 'cart.php');
+    }
+
+    $removedCartItem = $_SESSION['cart_undo'] ?? null;
+    $undoId = is_array($removedCartItem) ? (int)($removedCartItem['id'] ?? 0) : 0;
+    $undoQuantity = is_array($removedCartItem) ? (int)($removedCartItem['quantity'] ?? 0) : 0;
+    $undoExpiresAt = is_array($removedCartItem) ? (int)($removedCartItem['expires_at'] ?? 0) : 0;
+
+    if ($undoId < 1 || $undoQuantity < 1 || $undoExpiresAt < time()) {
+        unset($_SESSION['cart_undo']);
+        $_SESSION['cart_error'] = 'Undo is no longer available.';
+    } else {
+        [$undoStatus, $undoError] = cartAddCheck($undoId, $undoQuantity);
+        if ($undoStatus === 200) {
+            $_SESSION['cart'][$undoId] = (int)($_SESSION['cart'][$undoId] ?? 0) + $undoQuantity;
+            persistCart();
+            unset($_SESSION['cart_undo']);
+        } else {
+            $_SESSION['cart_error'] = $undoError;
+            unset($_SESSION['cart_undo']);
+        }
+    }
+
+    header("Location: cart.php", true, 303);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reorder_order') {
+    if (isAdminLoggedIn()) {
+        abortRequest(403, MSG_UNAUTHORIZED . ' Shopping is disabled in Admin mode.', 'index.php');
+    }
+    if (!isCustomerLoggedIn()) {
+        requireCustomerAccess('orders.php');
+    }
+    if (!isValidCsrfToken($_POST['csrf_token'] ?? '')) {
+        abortRequest(403, MSG_SESSION_EXPIRED, 'orders.php');
+    }
+
+    $rawOrderId = $_POST['order_id'] ?? '';
+    $orderId = is_string($rawOrderId) && ctype_digit($rawOrderId) ? (int)$rawOrderId : 0;
+    if ($orderId < 1) {
+        abortRequest(400, MSG_INVALID_OPERATION, 'orders.php');
+    }
+
+    $orderStmt = getDB()->prepare('SELECT id FROM orders WHERE id = ? AND customer_id = ?');
+    $orderStmt->execute([$orderId, (int)$_SESSION['user_id']]);
+    if (!$orderStmt->fetchColumn()) {
+        $_SESSION['cart_error'] = 'This order could not be found on your account.';
+        header('Location: cart.php', true, 303);
+        exit;
+    }
+
+    $itemsStmt = getDB()->prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ? ORDER BY id ASC');
+    $itemsStmt->execute([$orderId]);
+    $reorderItems = [];
+    foreach ($itemsStmt->fetchAll(PDO::FETCH_ASSOC) as $item) {
+        $productId = (int)$item['product_id'];
+        $quantity = (int)$item['quantity'];
+        if ($productId > 0 && $quantity > 0) {
+            $reorderItems[$productId] = ($reorderItems[$productId] ?? 0) + $quantity;
+        }
+    }
+
+    if (!$reorderItems) {
+        $_SESSION['cart_error'] = 'This order has no items available to reorder.';
+        header('Location: cart.php', true, 303);
+        exit;
+    }
+
+    foreach ($reorderItems as $productId => $quantity) {
+        [$status, $addError] = cartAddCheck($productId, $quantity);
+        if ($status !== 200) {
+            $_SESSION['cart_error'] = 'The order was not added to your cart. ' . $addError;
+            header('Location: cart.php', true, 303);
+            exit;
+        }
+    }
+
+    foreach ($reorderItems as $productId => $quantity) {
+        $_SESSION['cart'][$productId] = (int)($_SESSION['cart'][$productId] ?? 0) + $quantity;
+    }
+    persistCart();
+    header('Location: cart.php', true, 303);
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_quantity') {
     if (isAdminLoggedIn()) {
         jsonResponse(403, ['success' => false, 'message' => MSG_UNAUTHORIZED . ' Shopping is disabled in Admin mode.']);
@@ -136,6 +227,8 @@ foreach ($_SESSION['cart'] as $cartKey => $cartQty) {
 
 $cartError = $_SESSION['cart_error'] ?? '';
 unset($_SESSION['cart_error']);
+$cartRemovedNotice = $_SESSION['cart_removed_flash'] ?? '';
+unset($_SESSION['cart_removed_flash']);
 
 function cartAddCheck($productId, $quantity = 1) {
     $stmt = getDB()->prepare("SELECT name, stock_quantity, status, availability_override FROM products WHERE id = ?");
@@ -223,9 +316,14 @@ if ($action === 'reduce') {
 
 if ($action === 'remove') {
     if (isset($_SESSION['cart'][$id])) {
+        $_SESSION['cart_undo'] = [
+            'id' => $id,
+            'quantity' => (int)$_SESSION['cart'][$id],
+            'expires_at' => time() + 300,
+        ];
+        $_SESSION['cart_removed_flash'] = 'Item removed from cart';
         unset($_SESSION['cart'][$id]);
         persistCart();
-        setFlash('success', 'Item removed from your cart.');
     } else {
         $_SESSION['cart_error'] = 'This item is no longer in your cart.';
     }
@@ -271,20 +369,25 @@ if (!empty($_SESSION['cart'])) {
         }
 
         $availabilityOverride = $p['availability_override'] ?? null;
+        $categoryName = trim((string)($p['category_name'] ?? ''));
+        $isBundle = strtolower($categoryName) === 'bundle series' || strpos(strtolower((string)$p['name']), 'bundle series') !== false;
+        $seriesKey = $isBundle
+            ? trim(str_ireplace(' Bundle Series', '', (string)$p['name']))
+            : $categoryName;
+        $seriesLabel = $isBundle ? '' : $categoryName;
         $canPurchase = smisProductIsPurchasable($p);
-        $availabilityLabel = ($p['status'] ?? '') !== 'active'
-            ? 'No longer available'
-            : ($availabilityOverride === 'pre_order'
-                ? 'Pre-order'
-                : ($availabilityOverride === 'restocking'
-                    ? 'Restocking'
-                    : ((int)$p['stock_quantity'] > 0 ? 'In stock: ' . (int)$p['stock_quantity'] : 'Out of stock')));
         $cartItems[] = [
             'id' => $p['id'],
             'name' => $p['name'],
+            'image' => $p['image'] ?? '',
             'price' => $p['price'],
+            'series_key' => $seriesKey,
+            'series_label' => $seriesLabel,
+            'is_bundle' => $isBundle,
+            'figure_count' => $isBundle ? 6 : 1,
             'availability_override' => $availabilityOverride,
-            'availability_label' => $availabilityLabel,
+            'availability_tag' => renderProductAvailabilityTag($p),
+            'availability_state' => smisProductAvailabilityState($p),
             'can_purchase' => $canPurchase,
             'quantity_limit' => $availabilityOverride === 'pre_order' ? MAX_PRODUCT_ORDER_QUANTITY : (int)($p['stock_quantity'] ?? 0),
             'category_name' => $p['category_name'] ?? '',
@@ -295,6 +398,17 @@ if (!empty($_SESSION['cart'])) {
     }
 }
 
+$undoRemoval = $_SESSION['cart_undo'] ?? null;
+if (
+    !is_array($undoRemoval)
+    || (int)($undoRemoval['id'] ?? 0) < 1
+    || (int)($undoRemoval['quantity'] ?? 0) < 1
+    || (int)($undoRemoval['expires_at'] ?? 0) < time()
+) {
+    unset($_SESSION['cart_undo']);
+    $undoRemoval = null;
+}
+
 $cartPieceCount = getSmiskiCartPieceCount($cartItems);
 $shippingRegionCode = '';
 if (isCustomerLoggedIn()) {
@@ -303,34 +417,116 @@ if (isCustomerLoggedIn()) {
     $shippingRegionCode = (string)($regionStmt->fetchColumn() ?: '');
 }
 $shippingEstimate = getSmiskiShippingCost($cartPieceCount, $shippingRegionCode);
+$estimatedTotal = $subtotal + ($shippingEstimate ?? 0);
+
+$relatedProducts = [];
+$seriesFigureCounts = [];
+$bundledSeries = [];
+foreach ($cartItems as $cartItem) {
+    $seriesKey = trim((string)$cartItem['series_key']);
+    if ($seriesKey === '') {
+        continue;
+    }
+    $seriesFigureCounts[$seriesKey] = ($seriesFigureCounts[$seriesKey] ?? 0) + ((int)$cartItem['quantity'] * (int)$cartItem['figure_count']);
+    if ($cartItem['is_bundle']) {
+        $bundledSeries[$seriesKey] = true;
+    }
+}
+if ($seriesFigureCounts) {
+    arsort($seriesFigureCounts, SORT_NUMERIC);
+    $prioritySeries = array_values(array_filter(
+        array_keys($seriesFigureCounts),
+        function ($seriesKey) use ($bundledSeries) {
+            return !isset($bundledSeries[$seriesKey]);
+        }
+    ));
+    $excludedProductIds = array_map('intval', array_column($cartItems, 'id'));
+
+    if ($prioritySeries) {
+        $seriesPlaceholders = implode(',', array_fill(0, count($prioritySeries), '?'));
+        $excludedProductSql = $excludedProductIds
+            ? ' AND p.id NOT IN (' . implode(',', array_fill(0, count($excludedProductIds), '?')) . ')'
+            : '';
+        $seriesOrder = [];
+        foreach ($prioritySeries as $rank => $seriesKey) {
+            $seriesOrder[] = 'WHEN ? THEN ' . (int)$rank;
+        }
+        $relatedSql = "
+            SELECT p.id, p.name, p.image, p.price
+            FROM products p
+            INNER JOIN categories c ON c.id = p.category_id
+            WHERE p.status = 'active'
+              AND p.stock_quantity > 0
+              AND p.availability_override IS NULL
+              AND c.name IN ($seriesPlaceholders)
+              $excludedProductSql
+            ORDER BY CASE c.name " . implode(' ', $seriesOrder) . ' ELSE ' . count($prioritySeries) . ' END, p.id DESC
+            LIMIT 3';
+        $relatedParams = array_merge($prioritySeries, $excludedProductIds, $prioritySeries);
+        $relatedStmt = getDB()->prepare($relatedSql);
+        $relatedStmt->execute($relatedParams);
+        $relatedProducts = $relatedStmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+}
 
 if (file_exists('includes/header.php')) {
     include 'includes/header.php';
 }
 ?>
-<div class="container">
-
-    <div class="steps" aria-label="Checkout progress">
-        <span class="step current"><span class="n">1</span><span class="t">Cart</span></span>
-        <span class="step-line"></span>
-        <span class="step"><span class="n">2</span><span class="t">Details &amp; payment</span></span>
-        <span class="step-line"></span>
-        <span class="step"><span class="n">3</span><span class="t">Done</span></span>
-    </div>
-
-    <div class="page-head">
-        <div>
-            <h1>Your cart</h1>
-            <p>Review your selected figures, then head to checkout when you're ready.</p>
+<div class="container cart-page<?= !empty($cartItems) ? ' has-items' : '' ?>">
+    <?php if (!empty($cartItems)): ?>
+        <header class="cart-page-header">
+            <div class="cart-header-top">
+                <div class="steps cart-steps" aria-label="Checkout progress">
+                    <span class="step current" aria-current="step"><span class="n">1</span><span class="t">Cart</span></span>
+                    <span class="step-line" aria-hidden="true"></span>
+                    <span class="step"><span class="n">2</span><span class="t">Details &amp; payment</span></span>
+                    <span class="step-line" aria-hidden="true"></span>
+                    <span class="step"><span class="n">3</span><span class="t">Done</span></span>
+                </div>
+                <a href="index.php" class="cart-continue"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Continue shopping</a>
+            </div>
+            <div class="cart-title-row">
+                <div>
+                    <h1>Your cart</h1>
+                    <p class="cart-count">
+                        <?= count($cartItems) ?> <?= count($cartItems) === 1 ? 'item' : 'items' ?>
+                        (<?= $cartPieceCount ?> <?= $cartPieceCount === 1 ? 'figure' : 'figures' ?>)
+                    </p>
+                </div>
+            </div>
+        </header>
+    <?php else: ?>
+        <div class="steps" aria-label="Checkout progress">
+            <span class="step current"><span class="n">1</span><span class="t">Cart</span></span>
+            <span class="step-line"></span>
+            <span class="step"><span class="n">2</span><span class="t">Details &amp; payment</span></span>
+            <span class="step-line"></span>
+            <span class="step"><span class="n">3</span><span class="t">Done</span></span>
         </div>
-        <a href="index.php" class="btn btn-secondary"><i class="fa-solid fa-arrow-left"></i> Continue shopping</a>
-    </div>
+        <div class="page-head">
+            <div>
+                <h1>Your cart</h1>
+                <p>Review your selected figures, then head to checkout when you're ready.</p>
+            </div>
+            <a href="index.php" class="btn btn-secondary"><i class="fa-solid fa-arrow-left"></i> Continue shopping</a>
+        </div>
+    <?php endif; ?>
 
     <?php if (!empty($cartError)): ?>
         <div class="alert alert-danger" role="alert">
             <i class="fa-solid fa-circle-exclamation"></i>
             <span><?= htmlspecialchars($cartError) ?></span>
         </div>
+    <?php endif; ?>
+
+    <?php if ($cartRemovedNotice === 'Item removed from cart' && $undoRemoval !== null): ?>
+        <?php
+            $undoPillMessage = 'Item removed from cart';
+            $undoPillEndpoint = 'cart.php';
+            $undoPillReturnTo = 'cart.php';
+            require __DIR__ . '/includes/undo-pill.php';
+        ?>
     <?php endif; ?>
 
     <?php if (empty($cartItems)): ?>
@@ -341,24 +537,29 @@ if (file_exists('includes/header.php')) {
             <a href="index.php" class="btn btn-primary btn-lg"><i class="fa-solid fa-store"></i> Browse products</a>
         </div>
     <?php else: ?>
-        <div class="two-col">
-
-            <div class="card">
-                <div class="cart-head" aria-hidden="true">
-                    <span>Product</span>
-                    <span style="min-width:7.5rem;text-align:center;">Quantity</span>
-                    <span style="min-width:6.5rem;text-align:right;">Subtotal</span>
-                    <span style="width:38px;"></span>
-                </div>
-
+        <div class="cart-layout">
+            <section class="cart-items" aria-label="Cart items">
                 <?php foreach ($cartItems as $item): ?>
-                    <div class="cart-row">
+                    <div class="cart-row<?= in_array($item['availability_state'], ['out_of_stock', 'restocking'], true) ? ' is-image-dimmed' : '' ?>">
                         <div class="ci-info">
-                            <div class="ci-name"><?= htmlspecialchars($item['name']) ?></div>
-                            <div class="ci-meta"><?= htmlspecialchars($item['availability_label']) ?></div>
-                            <?php if (!empty($item['issue'])): ?>
-                                <div class="field-error"><i class="fa-solid fa-circle-exclamation"></i> <span><?= htmlspecialchars($item['issue']) ?></span></div>
+                            <?php if (!empty($item['image'])): ?>
+                                <img class="ci-thumb" src="../<?= htmlspecialchars($item['image']) ?>" alt="" loading="lazy">
+                            <?php else: ?>
+                                <span class="ci-thumb ci-thumb-placeholder" aria-hidden="true"><i class="fa-solid fa-box-open"></i></span>
                             <?php endif; ?>
+                            <div class="ci-copy">
+                                <h2 class="ci-name"><?= htmlspecialchars($item['name']) ?></h2>
+                                <div class="cart-item-meta">
+                                    <span><?= $item['figure_count'] > 1 ? (int)$item['figure_count'] . ' figures' : htmlspecialchars($item['series_label'] !== '' ? $item['series_label'] : 'SMISKI figure') ?></span>
+                                    <span class="cart-unit-price">₱<?= number_format($item['price'], 2) ?> each</span>
+                                </div>
+                                <?php if (!empty($item['availability_tag'])): ?>
+                                    <div class="ci-meta ci-stock-status"><?= $item['availability_tag'] ?></div>
+                                <?php endif; ?>
+                                <?php if (!empty($item['issue'])): ?>
+                                    <div class="field-error"><i class="fa-solid fa-circle-exclamation"></i> <span><?= htmlspecialchars($item['issue']) ?></span></div>
+                                <?php endif; ?>
+                            </div>
                         </div>
 
                         <div class="ci-qty">
@@ -380,49 +581,49 @@ if (file_exists('includes/header.php')) {
                                     <a href="cart.php?action=add&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" aria-label="Increase quantity">+</a>
                                 <?php endif; ?>
                             </div>
-                            <div class="ci-meta" style="text-align:center;">₱<?= number_format($item['price'], 2) ?> each</div>
                         </div>
 
-                        <div class="ci-sub">₱<?= number_format($item['subtotal'], 2) ?></div>
+                        <div class="ci-sub"><span class="cart-total-label">Line total</span>₱<?= number_format($item['subtotal'], 2) ?></div>
 
                         <div class="ci-rm">
-                            <a href="cart.php?action=remove&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" data-confirm="Remove this item from your cart?" class="icon-btn" title="Remove item" aria-label="Remove <?= htmlspecialchars($item['name']) ?>">
+                            <a href="cart.php?action=remove&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" class="icon-btn" title="Remove item" aria-label="Remove <?= htmlspecialchars($item['name']) ?>">
                                 <i class="fa-solid fa-trash-can"></i>
                             </a>
                         </div>
                     </div>
                 <?php endforeach; ?>
-            </div>
+            </section>
 
-            <aside class="card sticky-col">
-                <h3 class="panel-title"><i class="fa-solid fa-receipt"></i> Order summary</h3>
-
-                <div class="sum-total" style="border-top:none; margin-top:0; padding-top:0;">
+            <aside class="cart-summary" aria-labelledby="cartSummaryTitle">
+                <h2 id="cartSummaryTitle"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Order summary</h2>
+                <div class="cart-summary-line">
                     <span>Subtotal</span>
-                    <span class="amt">₱<?= number_format($subtotal, 2) ?></span>
+                    <strong>₱<?= number_format($subtotal, 2) ?></strong>
                 </div>
-
-                <div class="sum-line">
-                    <span>Shipping estimate (<?= $cartPieceCount ?> pc<?= $cartPieceCount === 1 ? '' : 's' ?>)</span>
-                    <b><?= $shippingEstimate === null ? 'Set region at checkout' : '₱' . number_format($shippingEstimate, 2) ?></b>
+                <div class="cart-summary-line">
+                    <span>Shipping estimate</span>
+                    <strong><?= $shippingEstimate === null ? 'Set region at checkout' : '₱' . number_format($shippingEstimate, 2) ?></strong>
                 </div>
-
-                <p class="muted" style="font-size: .84rem; margin: .9rem 0 1.4rem;">
-                    The estimate uses your saved delivery region. Shipping and any eligible discount are finalized at checkout.
+                <p class="cart-shipping-note">
+                    Final shipping is calculated at checkout.
                 </p>
+                <div class="cart-estimated-total">
+                    <span>Estimated total</span>
+                    <strong>₱<?= number_format($estimatedTotal, 2) ?></strong>
+                </div>
 
                 <?php if (function_exists('isAdminLoggedIn') && isAdminLoggedIn()): ?>
-                    <button disabled class="btn btn-secondary btn-block btn-lg" title="Checkout disabled in Admin mode">
+                    <button disabled class="btn btn-secondary btn-block btn-lg cart-checkout-button" title="Checkout disabled in Admin mode">
                         <i class="fa-solid fa-ban"></i> Checkout disabled for admin
                     </button>
                 <?php elseif ($cartHasIssues): ?>
-                    <button disabled class="btn btn-secondary btn-block btn-lg" title="Some items need your attention">
+                    <button disabled class="btn btn-secondary btn-block btn-lg cart-checkout-button" title="Some items need your attention">
                         <i class="fa-solid fa-triangle-exclamation"></i> Update Your Cart to Continue
                     </button>
                     <div class="field-error" style="justify-content: center; margin-top: .75rem;"><i class="fa-solid fa-circle-exclamation"></i> <span>Some items exceed available stock or are no longer available. Please adjust them before checking out.</span></div>
                 <?php else: ?>
-                    <a href="checkout.php" class="btn btn-primary btn-block btn-lg">
-                        <i class="fa-solid fa-circle-check"></i> Proceed to checkout
+                    <a href="checkout.php" class="btn btn-primary btn-block btn-lg cart-checkout-button">
+                        Proceed to checkout <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
                     </a>
                     <?php if (function_exists('isCustomerLoggedIn') && !isCustomerLoggedIn()): ?>
                         <div class="alert alert-info" style="margin: 1rem 0 0; font-size: .82rem;">
@@ -434,6 +635,37 @@ if (file_exists('includes/header.php')) {
             </aside>
 
         </div>
+    <?php endif; ?>
+
+    <?php if (!empty($relatedProducts)): ?>
+        <section class="cart-recommendations" aria-labelledby="cartRecommendationsTitle">
+            <div class="cart-recommendations-heading">
+                <div>
+                    <h2 id="cartRecommendationsTitle">Complete your set</h2>
+                    <p>Find a few more friends for your shelf.</p>
+                </div>
+            </div>
+            <div class="cart-recommendations-grid">
+                <?php foreach ($relatedProducts as $product): ?>
+                    <article class="cart-recommendation">
+                        <div class="cart-recommendation-image" aria-hidden="true">
+                            <?php if (!empty($product['image'])): ?>
+                                <img src="../<?= htmlspecialchars($product['image']) ?>" alt="" loading="lazy">
+                            <?php else: ?>
+                                <i class="fa-solid fa-box-open" aria-hidden="true"></i>
+                            <?php endif; ?>
+                        </div>
+                        <div class="cart-recommendation-info">
+                            <h3><?= htmlspecialchars($product['name']) ?></h3>
+                            <strong class="cart-recommendation-price">₱<?= number_format((float)$product['price'], 2) ?></strong>
+                        </div>
+                        <a href="cart.php?action=add&id=<?= (int)$product['id'] ?>&<?= csrfQuery() ?>" class="cart-recommendation-add" aria-label="Add <?= htmlspecialchars($product['name']) ?> to cart">
+                            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                        </a>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+        </section>
     <?php endif; ?>
 </div>
 

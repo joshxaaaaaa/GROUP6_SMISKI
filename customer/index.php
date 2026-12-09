@@ -10,6 +10,7 @@ unset($_SESSION['contact_flash_success'], $_SESSION['contact_flash_error']);
 $contactFormState = takeFormState('contact');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submit_contact') {
+    $returnToMessages = ($_POST['return'] ?? '') === 'messages.php';
     if (isAdminLoggedIn()) {
         $_SESSION['contact_flash_error'] = MSG_UNAUTHORIZED . ' The contact form is disabled in Admin mode.';
     } else {
@@ -28,14 +29,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
         } else {
             try {
                 $userId = $isRegisteredCustomer ? (int)$_SESSION['user_id'] : null;
-                saveSupportMessage($values, $userId);
+                $newTicketId = saveSupportMessage($values, $userId);
                 $_SESSION['contact_flash_success'] = 'Your message has been sent successfully.';
+                if ($returnToMessages) {
+                    $_SESSION['support_flash_success'] = 'Message sent. Ticket #' . $newTicketId . ' was created.';
+                    unset($_SESSION['contact_flash_success']);
+                }
             } catch (Exception $e) {
                 setFormState('contact', [], $values);
                 safeErrorMessage($e, 'Contact form save failed');
                 $_SESSION['contact_flash_error'] = "We couldn't send your message right now. Please try again later.";
             }
         }
+    }
+
+    if ($returnToMessages) {
+        if (!empty($_SESSION['contact_flash_error'])) {
+            $_SESSION['support_flash_error'] = $_SESSION['contact_flash_error'];
+            unset($_SESSION['contact_flash_error']);
+        }
+        header("Location: messages.php", true, 303);
+        exit;
     }
 
     header("Location: index.php", true, 303);

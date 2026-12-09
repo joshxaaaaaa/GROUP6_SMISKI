@@ -7,10 +7,13 @@ require_once __DIR__ . '/../config/policy_consent.php';
 
 $error = getFlash('error');
 $success = getFlash('success');
+$signupWelcomeName = trim((string)($_SESSION['signup_welcome_name'] ?? ''));
+unset($_SESSION['signup_welcome_name']);
 $prompt = $_SESSION['login_prompt'] ?? '';
 unset($_SESSION['login_prompt']);
 $errors = [];
 $old = [];
+$wrongLogin = false;
 
 if (isAdminLoggedIn()) {
     header("Location: ../admin/index.php", true, 303);
@@ -149,7 +152,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } elseif (!$policyConsentCheckFailed) {
                 recordFailedLogin($email, 'unified');
-                $error = MSG_LOGIN_FAILED;
+                $error = 'Wrong email or password. Please try again.';
+                $wrongLogin = true;
                 http_response_code(401);
             }
         }
@@ -170,6 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="../assets/css/smiski.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/smiski.css') ?>">
+    <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-pages.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
 </head>
 <body>
@@ -179,84 +184,90 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <main class="auth-page login-page">
     <div class="auth-card">
-        <div class="auth-head">
-            <a href="index.php" title="Back to the store"><img src="../assets/ecommerce-logo.png" alt="Project Smiski logo"></a>
-            <h1>Welcome back</h1>
-            <p>Log in to see your cart, orders, and messages.</p>
-        </div>
-
-        <?php if ($prompt): ?>
-            <div class="alert alert-info" role="status">
-                <i class="fa-solid fa-circle-info"></i> <span><?= htmlspecialchars($prompt) ?></span>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($success): ?>
-            <div class="alert alert-success" role="status">
-                <i class="fa-solid fa-circle-check"></i> <span><?= htmlspecialchars($success, ENT_QUOTES, 'UTF-8') ?></span>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($error): ?>
-            <div class="alert alert-danger" role="alert">
-                <i class="fa-solid fa-triangle-exclamation"></i> <span><?= htmlspecialchars($error) ?></span>
-            </div>
-        <?php endif; ?>
-
-        <form method="POST" action="login.php">
-            <?= csrfField() ?>
-            <div class="field">
-                <label for="email">Email address</label>
-                <input type="email" id="email" name="email" class="input<?= invalidClass($errors, 'email') ?>"<?= invalidAttr($errors, 'email') ?> required maxlength="100" autocomplete="email" placeholder="name@example.com" value="<?= oldValue($old, 'email') ?>">
-                <?= fieldError($errors, 'email') ?>
-            </div>
-
-            <div class="field">
-                <label for="password">Password</label>
-                <div class="input-wrap">
-                    <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required autocomplete="current-password" placeholder="••••••••">
-                    <button type="button" class="input-eye" onclick="togglePassword('password', 'toggleIcon')" title="Show or hide password" aria-label="Show or hide password">
-                        <i id="toggleIcon" class="fa-solid fa-eye"></i>
-                    </button>
+        <?php if ($signupWelcomeName !== ''): ?>
+            <section class="signup-welcome" role="status" aria-labelledby="signupWelcomeHeading">
+                <div class="signup-happy-figure" aria-hidden="true">
+                    <span class="signup-happy-figure-head"><i class="fa-solid fa-face-smile-beam"></i></span>
+                    <span class="signup-happy-figure-body"></span>
                 </div>
-                <?= fieldError($errors, 'password') ?>
-            </div>
-
-            <div style="text-align: right; margin-top: -0.5rem; margin-bottom: 1rem;">
-                <a href="forgot_password.php"
-                style="font-size: 0.8rem; font-weight: 600;">
-                    Forgot Password?
+                <h1 id="signupWelcomeHeading">Welcome, <?= htmlspecialchars($signupWelcomeName, ENT_QUOTES, 'UTF-8') ?>!</h1>
+                <p>Your account is ready. Start exploring the collection.</p>
+                <a href="index.php" class="btn btn-primary btn-lg btn-block">Start shopping</a>
+                <a href="login.php" class="signup-welcome-login">Log in to your account</a>
+            </section>
+        <?php else: ?>
+            <div class="auth-head auth-head--login">
+                <a class="auth-logo-tile" href="index.php" title="Back to the store">
+                    <img src="../assets/ecommerce-logo.png" alt="Project Smiski logo">
                 </a>
+                <div>
+                    <h1>Welcome back</h1>
+                </div>
             </div>
 
-            <div style="display: flex; flex-direction: column; gap: .65rem; margin-top: 1.5rem;">
-                <button type="submit" class="btn btn-primary btn-lg btn-block">
-                    <i class="fa-solid fa-right-to-bracket"></i> Log in
-                </button>
-                <a href="register.php" class="btn btn-secondary btn-block">
-                    <i class="fa-solid fa-user-plus"></i> Create a new account
-                </a>
-            </div>
+            <?php if ($prompt): ?>
+                <div class="alert alert-info" role="status">
+                    <i class="fa-solid fa-circle-info"></i> <span><?= htmlspecialchars($prompt) ?></span>
+                </div>
+            <?php endif; ?>
 
-        </form>
+            <?php if ($success && $signupWelcomeName === ''): ?>
+                <div class="alert alert-success" role="status">
+                    <i class="fa-solid fa-circle-check"></i> <span><?= htmlspecialchars($success, ENT_QUOTES, 'UTF-8') ?></span>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($error && !$wrongLogin): ?>
+                <div class="alert alert-danger" role="alert">
+                    <i class="fa-solid fa-triangle-exclamation"></i> <span><?= htmlspecialchars($error) ?></span>
+                </div>
+            <?php endif; ?>
+
+            <form method="POST" action="login.php">
+                <?= csrfField() ?>
+                <div class="field">
+                    <label for="email">Email address</label>
+                    <input type="email" id="email" name="email" class="input<?= invalidClass($errors, 'email') ?>"<?= invalidAttr($errors, 'email') ?> required maxlength="100" autocomplete="email" placeholder="name@example.com" value="<?= oldValue($old, 'email') ?>">
+                    <?= fieldError($errors, 'email') ?>
+                </div>
+
+                <div class="field">
+                    <label for="password">Password</label>
+                    <div class="input-wrap">
+                        <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required autocomplete="current-password">
+                        <button type="button" class="input-eye" title="Show password" aria-label="Show password" aria-controls="password" aria-pressed="false">
+                            <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <?= fieldError($errors, 'password') ?>
+                </div>
+
+                <?php if ($wrongLogin): ?>
+                    <div class="login-inline-error" role="alert">
+                        <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+                        <span>Wrong email or password. Please try again.</span>
+                    </div>
+                <?php endif; ?>
+
+                <div class="login-forgot-link">
+                    <a href="forgot_password.php">Forgot password?</a>
+                </div>
+
+                <div class="login-actions">
+                    <button type="submit" class="btn btn-primary btn-lg btn-block">Log in</button>
+                </div>
+            </form>
+
+            <div class="auth-links login-signup-link">
+                <span>New here? <a href="register.php">Create an account</a></span>
+            </div>
+        <?php endif; ?>
     </div>
 </main>
 
 <script src="../assets/js/form-validation.js"></script>
 <script src="../assets/js/theme-toggle.js"></script>
-<script>
-function togglePassword(inputId, iconId) {
-    const input = document.getElementById(inputId);
-    const icon = document.getElementById(iconId);
-    if (input.type === 'password') {
-        input.type = 'text';
-        icon.className = 'fa-solid fa-eye-slash';
-    } else {
-        input.type = 'password';
-        icon.className = 'fa-solid fa-eye';
-    }
-}
-</script>
+<script src="../assets/js/password-toggle.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/password-toggle.js') ?>"></script>
 
 </body>
 </html>

@@ -26,6 +26,7 @@ requireAdminAccess();
 </div>
 
 <script src="../assets/js/confirm-dialog.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/confirm-dialog.js') ?>"></script>
+<script src="../assets/js/password-toggle.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/password-toggle.js') ?>"></script>
 <script>
 function toggleSidebar() {
     const sidebar = document.getElementById('adminSidebar');
@@ -36,5 +37,6 @@ function toggleSidebar() {
     }
 }
 </script>
+<script src="../assets/js/admin-ui.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/admin-ui.js') ?>"></script>
 </body>
 </html>

@@ -212,6 +212,7 @@ $statusPills = [
 ];
 
 require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/filter-bar.php';
 ?>
 <div class="a-head">
     <div>
@@ -226,63 +227,35 @@ require_once __DIR__ . '/includes/header.php';
 
 <div class="mini-stats">
     <?php foreach ($statusCounts as $statusKey => $count): ?>
-        <a href="reviews.php?status=<?= urlencode($statusKey) ?>" class="mini-stat<?= $filters['status'] === $statusKey ? ' is-active' : '' ?>">
+        <?php
+        $chipFilters = $activeFilters;
+        if ($filters['status'] === $statusKey) {
+            unset($chipFilters['status']);
+        } else {
+            $chipFilters['status'] = $statusKey;
+        }
+        $chipHref = 'reviews.php' . ($chipFilters ? '?' . http_build_query($chipFilters) : '');
+        ?>
+        <a href="<?= htmlspecialchars($chipHref) ?>" class="mini-stat<?= $filters['status'] === $statusKey ? ' is-active' : '' ?>"<?= $filters['status'] === $statusKey ? ' aria-current="true"' : '' ?>>
             <span class="status-pill <?= $statusPills[$statusKey] ?>"><?= ucfirst($statusKey) ?></span>
             <strong><?= $count ?></strong>
         </a>
     <?php endforeach; ?>
 </div>
 
-<div class="a-card">
-    <form method="GET" action="reviews.php" data-validate data-no-lock class="filter-grid">
-        <div class="field span-2">
-            <label for="filter_q">Search</label>
-            <input type="text" id="filter_q" name="q" maxlength="100" value="<?= htmlspecialchars($filters['q']) ?>" placeholder="Customer, email, product or review text" class="input">
-        </div>
-        <div class="field">
-            <label for="filter_product">Product</label>
-            <select id="filter_product" name="product" class="select">
-                <option value="">All products</option>
-                <?php foreach ($products as $p): ?>
-                    <option value="<?= (int)$p['id'] ?>" <?= $filters['product'] === (string)$p['id'] ? 'selected' : '' ?>><?= htmlspecialchars($p['name']) ?></option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-        <div class="field">
-            <label for="filter_rating">Rating</label>
-            <select id="filter_rating" name="rating" class="select">
-                <option value="">All ratings</option>
-                <?php for ($r = 5; $r >= 1; $r--): ?>
-                    <option value="<?= $r ?>" <?= $filters['rating'] === (string)$r ? 'selected' : '' ?>><?= $r ?> star<?= $r === 1 ? '' : 's' ?></option>
-                <?php endfor; ?>
-            </select>
-        </div>
-        <div class="field">
-            <label for="filter_status">Status</label>
-            <select id="filter_status" name="status" class="select">
-                <option value="">All (except removed)</option>
-                <?php foreach ($reviewStatusFilters as $statusKey): ?>
-                    <option value="<?= $statusKey ?>" <?= $filters['status'] === $statusKey ? 'selected' : '' ?>><?= ucfirst($statusKey) ?></option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-        <div class="field">
-            <label for="filter_from">From</label>
-            <input type="date" id="filter_from" name="from" value="<?= htmlspecialchars($filters['from']) ?>" class="input">
-        </div>
-        <div class="field">
-            <label for="filter_to">To</label>
-            <input type="date" id="filter_to" name="to" value="<?= htmlspecialchars($filters['to']) ?>" class="input">
-        </div>
-        <div class="field filter-actions">
-            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-filter"></i> Filter</button>
-            <a href="reviews.php" class="btn btn-ghost" title="Clear filters"><i class="fa-solid fa-rotate-left"></i> Reset</a>
-        </div>
-    </form>
-</div>
+<form method="GET" action="reviews.php" data-validate data-no-lock class="filter-bar" role="search" aria-label="Filter reviews">
+    <?= adminFilterSearch('filter_q', 'q', $filters['q'], 'Customer, email, product or review text') ?>
+    <?= adminFilterSelect('filter_product', 'product', 'Product', array_column($products, 'name', 'id'), $filters['product'], 'All products', true) ?>
+    <?= adminFilterSelect('filter_rating', 'rating', 'Rating', [5 => '5 stars', 4 => '4 stars', 3 => '3 stars', 2 => '2 stars', 1 => '1 star'], $filters['rating'], 'All ratings') ?>
+    <?= adminFilterSelect('filter_status', 'status', 'Status', array_combine($reviewStatusFilters, array_map('ucfirst', $reviewStatusFilters)), $filters['status'], 'All (except removed)') ?>
+    <?= adminFilterDate('filter_from', 'from', 'From', $filters['from']) ?>
+    <?= adminFilterDate('filter_to', 'to', 'To', $filters['to']) ?>
+    <?= adminFilterActions('reviews.php', !empty($activeFilters)) ?>
+</form>
 
+<div class="admin-filter-results" data-admin-filter-results>
 <div class="a-card flush">
-    <div class="a-card-bar">
+    <div class="a-card-bar" data-admin-result-count>
         <?= $totalReviews ?> review<?= $totalReviews === 1 ? '' : 's' ?> found<?= $totalPages > 1 ? ' · Page ' . $currentPage . ' of ' . $totalPages : '' ?>
     </div>
     <div class="a-table-wrap">
@@ -364,7 +337,7 @@ require_once __DIR__ . '/includes/header.php';
                                                 <input type="hidden" name="action" value="approve">
                                                 <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
                                                 <input type="hidden" name="return_to" value="<?= htmlspecialchars($returnQuery) ?>">
-                                                <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-check"></i> Approve</button>
+                                                <button type="submit" class="btn btn-primary btn-sm" data-row-primary><i class="fa-solid fa-check"></i> Approve</button>
                                             </form>
                                         <?php endif; ?>
                                         <?php if ($r['status'] !== 'rejected'): ?>
@@ -402,6 +375,7 @@ require_once __DIR__ . '/includes/header.php';
         </table>
     </div>
     <?= renderPagination($currentPage, $totalPages, $activeFilters, 'reviews.php') ?>
+</div>
 </div>
 
 <div id="reviewModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="reviewModalTitle" onclick="if (event.target === this) closeReviewModal()" style="display: none;">

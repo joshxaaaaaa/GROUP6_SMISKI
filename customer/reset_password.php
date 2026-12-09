@@ -198,6 +198,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
     <link rel="stylesheet" href="../assets/css/smiski.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/smiski.css') ?>">
+    <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-pages.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
 </head>
 
@@ -265,11 +266,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <button
                         type="button"
                         class="input-eye"
-                        onclick="togglePassword('password', 'toggleIcon')"
-                        title="Show or hide password"
-                        aria-label="Show or hide password"
+                        title="Show password"
+                        aria-label="Show password"
+                        aria-controls="password"
+                        aria-pressed="false"
                     >
-                        <i id="toggleIcon" class="fa-solid fa-eye"></i>
+                        <i class="fa-solid fa-eye" aria-hidden="true"></i>
                     </button>
 
                 </div>
@@ -305,11 +307,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <button
                         type="button"
                         class="input-eye"
-                        onclick="togglePassword('password_confirm', 'toggleIconConfirm')"
-                        title="Show or hide password"
-                        aria-label="Show or hide password"
+                        title="Show password"
+                        aria-label="Show password"
+                        aria-controls="password_confirm"
+                        aria-pressed="false"
                     >
-                        <i id="toggleIconConfirm" class="fa-solid fa-eye"></i>
+                        <i class="fa-solid fa-eye" aria-hidden="true"></i>
                     </button>
 
                 </div>
@@ -324,22 +327,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 </main>
 
-<script>
-function togglePassword(inputId, iconId) {
-    const input = document.getElementById(inputId);
-    const icon = document.getElementById(iconId);
-
-    if (input.type === 'password') {
-        input.type = 'text';
-        icon.className = 'fa-solid fa-eye-slash';
-    } else {
-        input.type = 'password';
-        icon.className = 'fa-solid fa-eye';
-    }
-}
-</script>
-
 <script src="../assets/js/form-validation.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/form-validation.js') ?>"></script>
+<script src="../assets/js/password-toggle.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/password-toggle.js') ?>"></script>
 
 </body>
 </html>

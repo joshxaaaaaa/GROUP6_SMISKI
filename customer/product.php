@@ -34,6 +34,7 @@ if (!$product) {
 $stockQuantity = (int)$product['stock_quantity'];
 $cartQuantity = (int)($_SESSION['cart'][$id] ?? 0);
 $availabilityState = smisProductAvailabilityState($product);
+$isImageDimmed = in_array($availabilityState, ['out_of_stock', 'restocking'], true);
 $isPreOrder = $availabilityState === 'pre_order';
 $productAvailable = smisProductIsPurchasable($product);
 $availableQuantity = $productAvailable
@@ -117,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['
         }
     } elseif ($reviewOrderId < 1) {
         abortRequest(400, 'Please open the review form from a delivered order.', $productUrl . '#reviews');
-    } elseif ($currentReview) {
+    } elseif ($currentReview || getCustomerReview($reviewCustomerId, $id) !== null) {
         abortRequest(409, 'You have already reviewed this product.', $productUrl . '#reviews');
     }
 
@@ -281,13 +282,15 @@ $reviewStats = getProductReviewStats($id);
 $reviewRatingCounts = getProductReviewRatingCounts($id);
 $rawRatingFilter = $_GET['rating'] ?? '';
 $ratingFilter = is_string($rawRatingFilter) && preg_match('/^[1-5]$/', $rawRatingFilter) ? (int)$rawRatingFilter : null;
+$rawReviewSort = $_GET['sort'] ?? '';
+$reviewSort = is_string($rawReviewSort) && in_array($rawReviewSort, ['highest', 'lowest'], true) ? $rawReviewSort : 'newest';
 $filteredReviewCount = $ratingFilter === null ? $reviewStats['count'] : $reviewRatingCounts[$ratingFilter];
 $reviewPageSize = 10;
 $reviewTotalPages = max(1, (int)ceil($filteredReviewCount / $reviewPageSize));
 $rawReviewPage = $_GET['review_page'] ?? '1';
 $reviewPage = is_string($rawReviewPage) && ctype_digit($rawReviewPage) ? max(1, (int)$rawReviewPage) : 1;
 $reviewPage = min($reviewPage, $reviewTotalPages);
-$approvedReviews = getApprovedReviews($id, $reviewPageSize, ($reviewPage - 1) * $reviewPageSize, $ratingFilter);
+$approvedReviews = getApprovedReviews($id, $reviewPageSize, ($reviewPage - 1) * $reviewPageSize, $ratingFilter, $reviewSort);
 $approvedReviewPhotos = getReviewPhotosByReviewIds(array_column($approvedReviews, 'id'));
 $myReview = null;
 $canReview = false;
@@ -296,11 +299,16 @@ $reviewToken = '';
 $myReviewPhotos = [];
 if ($isReviewCustomer) {
     try {
+        if ($reviewOrderId < 1) {
+            $ownReview = getCustomerReview($reviewCustomerId, $id);
+            $reviewOrderId = $ownReview ? (int)($ownReview['order_id'] ?? 0) : findReviewableOrderId($reviewCustomerId, $id);
+        }
         $myReview = $reviewOrderId > 0
             ? getCustomerReview($reviewCustomerId, $id, $reviewOrderId)
             : null;
         $canReview = $reviewOrderId > 0
             && !$myReview
+            && getCustomerReview($reviewCustomerId, $id) === null
             && customerCanReviewDeliveredOrderProduct($reviewCustomerId, $reviewOrderId, $id);
         $canEditReview = $reviewOrderId > 0
             && $myReview
@@ -317,116 +325,177 @@ if ($isReviewCustomer) {
     }
 }
 
+$relatedProducts = [];
+if (!empty($product['category_id'])) {
+    try {
+        $relatedStmt = $db->prepare("SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON p.category_id = c.id WHERE p.category_id = ? AND p.id <> ? AND p.status = 'active' ORDER BY p.id DESC LIMIT 4");
+        $relatedStmt->execute([(int)$product['category_id'], $id]);
+        $relatedProducts = $relatedStmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Exception $e) {
+        logAppError('Loading related products failed', $e);
+    }
+}
+$seriesName = trim((string)($product['category_name'] ?? '')) !== '' ? (string)$product['category_name'] : 'General';
+$statusChips = [
+    'in_stock' => ['In stock', 'fa-circle-check', 'is-ok'],
+    'low_stock' => ['Only ' . $stockQuantity . ' left', 'fa-triangle-exclamation', 'is-warn'],
+    'out_of_stock' => ['Sold out', 'fa-circle-xmark', 'is-bad'],
+    'pre_order' => ['Pre-order', 'fa-calendar-check', 'is-warn'],
+    'restocking' => ['Restocking', 'fa-bell', 'is-warn'],
+];
+$statusChip = $statusChips[$availabilityState] ?? $statusChips['in_stock'];
+$availableText = $isPreOrder ? $availableQuantity . ' available for pre-order' : $availableQuantity . ' available';
+$canBuy = !(function_exists('isAdminLoggedIn') && isAdminLoggedIn()) && $productAvailable && $availableQuantity > 0;
+
 require_once __DIR__ . '/includes/header.php';
 ?>
-<?php
-    $stockQty = (int)$product['stock_quantity'];
-    $stockPresentation = [
-        'in_stock' => ['in', 'In stock'],
-        'low_stock' => ['low', 'Low stock'],
-        'out_of_stock' => ['out', 'Out of stock'],
-        'pre_order' => ['in', 'Pre-order'],
-        'restocking' => ['out', 'Restocking'],
-    ];
-    [$stockClass, $stockLabel] = $stockPresentation[$availabilityState];
-?>
-<div class="container">
+<div class="container pdp">
 
-    <a href="index.php" class="crumb"><i class="fa-solid fa-arrow-left"></i> Back to products</a>
+    <nav class="pdp-crumbs" aria-label="Breadcrumb">
+        <ol>
+            <li><a href="index.php">Products</a></li>
+            <li><?php if (!empty($product['category_id'])): ?><a href="index.php?category=<?= (int)$product['category_id'] ?>"><?= htmlspecialchars($seriesName) ?></a><?php else: ?><span><?= htmlspecialchars($seriesName) ?></span><?php endif; ?></li>
+            <li><span aria-current="page"><?= htmlspecialchars($product['name']) ?></span></li>
+        </ol>
+    </nav>
 
-    <div class="pd-layout">
+    <div class="pd-layout pdp-layout">
 
-        <div class="pedestal pd-stage <?= $isBundle ? '' : 'is-round' ?>">
+        <div class="pdp-tile<?= $isImageDimmed ? ' is-image-dimmed' : '' ?>">
             <?php if (!empty($product['image'])): ?>
                 <img src="../<?= htmlspecialchars($product['image']) ?>" alt="<?= htmlspecialchars($product['name']) ?>">
             <?php else: ?>
-                <i class="fa-solid fa-box-open ph-icon" style="font-size: 5rem;"></i>
+                <i class="fa-solid fa-box-open ph-icon" aria-hidden="true"></i>
+            <?php endif; ?>
+            <?= renderProductAvailabilityTag($product) ?>
+            <?php if (!isAdminLoggedIn() && $product['status'] === 'active'): ?>
+                <?= renderSaveButton($product) ?>
             <?php endif; ?>
         </div>
 
-        <div class="pd-info">
-            <div style="display:flex; gap:.5rem; flex-wrap:wrap; align-items:center;">
-                <span class="tag"><?= htmlspecialchars($product['category_name'] ?? 'General') ?></span>
-                <span class="badge-stock <?= $stockClass ?>"><?= $stockLabel ?></span>
+        <div class="pd-info pdp-info">
+            <div class="pdp-chips">
+                <?php if (!empty($product['category_id'])): ?>
+                    <a class="pdp-chip pdp-chip-series" href="index.php?category=<?= (int)$product['category_id'] ?>"><?= htmlspecialchars($seriesName) ?></a>
+                <?php else: ?>
+                    <span class="pdp-chip pdp-chip-series"><?= htmlspecialchars($seriesName) ?></span>
+                <?php endif; ?>
             </div>
 
             <h1><?= htmlspecialchars($product['name']) ?></h1>
 
-            <a href="#reviews" class="pd-rating">
-                <?= renderStars($reviewStats['average']) ?>
-                <span><?= $reviewStats['count'] > 0 ? number_format($reviewStats['average'], 1) . ' (' . $reviewStats['count'] . ' review' . ($reviewStats['count'] === 1 ? '' : 's') . ')' : 'No reviews yet' ?></span>
+            <a href="#reviews" class="pdp-rating">
+                <?= renderReviewStars($reviewStats['average']) ?>
+                <?php if ($reviewStats['count'] > 0): ?>
+                    <span><?= number_format($reviewStats['average'], 1) ?> &middot; <?= (int)$reviewStats['count'] ?> review<?= $reviewStats['count'] === 1 ? '' : 's' ?></span>
+                <?php else: ?>
+                    <span>No reviews yet &middot; Be the first to review</span>
+                <?php endif; ?>
             </a>
 
-            <div class="pd-price">₱<?= number_format($product['price'], 2) ?></div>
+            <div class="pdp-price">₱<?= number_format($product['price'], 2) ?></div>
 
-            <div class="pd-meta">
-                <div>
-                    <h4>About this figure</h4>
-                    <p class="pd-desc"><?= nl2br(htmlspecialchars($product['description'] ?? '')) ?></p>
-                </div>
-                <div>
-                    <h4>Availability</h4>
-                    <p style="font-weight:600;">
-                        <?= !$productAvailable ? ($availabilityState === 'restocking' ? 'Temporarily unavailable while restocking' : ($availabilityState === 'out_of_stock' && $product['status'] === 'active' ? 'Out of stock' : 'No longer available for purchase')) : ($isPreOrder ? ($availableQuantity > 0 ? 'Available for pre-order' : 'Maximum pre-order quantity reached') : ($stockQuantity > 0 ? ($availableQuantity > 0 ? $availableQuantity . ' units available to add' : 'No additional units available') : 'Out of stock')) ?>
-                    </p>
-                </div>
-            </div>
+            <?php if (trim((string)($product['description'] ?? '')) !== ''): ?>
+                <p class="pdp-desc"><?= nl2br(htmlspecialchars($product['description'])) ?></p>
+            <?php endif; ?>
 
             <?php if (function_exists('isAdminLoggedIn') && isAdminLoggedIn()): ?>
-                <button disabled class="btn btn-secondary btn-block btn-lg" title="Purchasing is disabled in Admin mode">
-                    <i class="fa-solid fa-eye"></i> Admin store preview (purchasing disabled)
+                <button disabled class="pdp-btn pdp-btn-secondary pdp-btn-block" title="Purchasing is disabled in Admin mode">
+                    <i class="fa-solid fa-eye" aria-hidden="true"></i> Admin store preview (purchasing disabled)
                 </button>
             <?php elseif (!$productAvailable): ?>
-                <button disabled class="btn btn-secondary btn-block btn-lg"><?= $availabilityState === 'restocking' ? 'Currently restocking' : ($availabilityState === 'out_of_stock' && $product['status'] === 'active' ? 'Currently out of stock' : 'No longer available for purchase') ?></button>
+                <button disabled class="pdp-btn pdp-btn-secondary pdp-btn-block"><?= $availabilityState === 'restocking' ? 'Currently restocking' : ($availabilityState === 'out_of_stock' && $product['status'] === 'active' ? 'Currently out of stock' : 'No longer available for purchase') ?></button>
             <?php elseif ($isPreOrder && $availableQuantity === 0): ?>
-                <button disabled class="btn btn-secondary btn-block btn-lg">Maximum pre-order quantity reached</button>
+                <button disabled class="pdp-btn pdp-btn-secondary pdp-btn-block">Maximum pre-order quantity reached</button>
             <?php elseif ($availableQuantity > 0): ?>
-                    <div id="pdPurchaseControls">
-                        <div class="label" style="margin-bottom:.5rem;">Quantity</div>
-                        <div class="stepper" style="margin-bottom: 1.1rem;" role="group" aria-label="Quantity">
+                <div id="pdPurchaseControls" class="pdp-buy">
+                    <div class="pdp-qty">
+                        <span class="pdp-label">Quantity</span>
+                        <div class="stepper pdp-stepper" role="group" aria-label="Quantity">
                             <button type="button" id="pdQtyMinus" onclick="stepQty(-1)" disabled aria-label="Decrease quantity">&minus;</button>
-                            <input type="number" class="qty qty-input" id="pdQty" min="1" max="<?= $availableQuantity ?>" step="1" inputmode="numeric" value="1" required aria-label="Quantity" onfocus="this.select()">
+                            <input type="number" class="qty qty-input" id="pdQty" min="1" max="<?= $availableQuantity ?>" step="1" inputmode="numeric" value="1" required aria-label="Quantity" aria-describedby="pdAvailable" onfocus="this.select()">
                             <button type="button" id="pdQtyPlus" onclick="stepQty(1)" <?= $availableQuantity <= 1 ? 'disabled' : '' ?> aria-label="Increase quantity">+</button>
                         </div>
+                        <p class="pdp-available" id="pdAvailable"><?= htmlspecialchars($availableText) ?></p>
+                    </div>
 
-                        <div class="buy-row">
-                            <button type="button" id="addToCartButton" onclick="addToCartQty(<?= (int)$product['id'] ?>, <?= htmlspecialchars(json_encode($product['name']), ENT_QUOTES) ?>)" class="btn btn-secondary">
-                                <i class="fa-solid fa-cart-plus"></i> Add to cart
-                            </button>
-                            <a href="cart.php?action=buy_now&id=<?= (int)$product['id'] ?>&<?= csrfQuery() ?>" id="buyNowLink" class="btn btn-primary">
-                                <i class="fa-solid fa-bolt"></i> Buy now
-                            </a>
-                        </div>
+                    <div class="pdp-actions">
+                        <button type="button" id="addToCartButton" onclick="addToCartQty(<?= (int)$product['id'] ?>, <?= htmlspecialchars(json_encode($product['name']), ENT_QUOTES) ?>)" class="pdp-btn pdp-btn-primary">
+                            <i class="fa-solid fa-cart-plus" aria-hidden="true"></i> Add to cart
+                        </button>
+                        <a href="cart.php?action=buy_now&id=<?= (int)$product['id'] ?>&<?= csrfQuery() ?>" id="buyNowLink" class="pdp-btn pdp-btn-secondary">
+                            <i class="fa-solid fa-bolt" aria-hidden="true"></i> Buy now
+                        </a>
+                    </div>
                 </div>
-                    <p id="pdNoAdditionalStock" class="faint" hidden>No additional units are available. <a href="cart.php">Review your cart</a>.</p>
+                <p id="pdNoAdditionalStock" class="pdp-note" hidden>No additional units are available. <a href="cart.php">Review your cart</a>.</p>
             <?php elseif ($stockQuantity > 0): ?>
-                    <p class="faint">No additional units are available.</p>
-                <a href="cart.php" class="btn btn-secondary">Review cart</a>
+                <p class="pdp-note">No additional units are available.</p>
+                <a href="cart.php" class="pdp-btn pdp-btn-secondary">Review cart</a>
             <?php else: ?>
-                <button disabled class="btn btn-secondary btn-block btn-lg">
-                    Currently out of stock
-                </button>
+                <button disabled class="pdp-btn pdp-btn-secondary pdp-btn-block">Currently out of stock</button>
             <?php endif; ?>
-            <?php if (!isAdminLoggedIn() && $product['status'] === 'active'): ?>
-                <div class="pd-save"><?= renderSaveButton($product, 'text') ?></div>
-            <?php endif; ?>
+
+            <ul class="pdp-trust">
+                <li><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> 100% authentic Smiski figure</li>
+                <li><i class="fa-solid fa-box" aria-hidden="true"></i> Safe, protective packaging</li>
+                <li><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Delivery to your door, with fees shown at checkout</li>
+            </ul>
+
+            <div class="pdp-accordions">
+                <details class="pdp-acc">
+                    <summary>Dimensions</summary>
+                    <div class="pdp-acc-body"><p>Dimensions are not currently listed for this figure.</p></div>
+                </details>
+                <details class="pdp-acc">
+                    <summary>Shipping info</summary>
+                    <div class="pdp-acc-body"><p>Shipping fees and delivery estimates are calculated at checkout using your delivery region and order size.</p></div>
+                </details>
+                <details class="pdp-acc">
+                    <summary>Returns</summary>
+                    <div class="pdp-acc-body">
+                        <p>You can cancel an order from Track Orders while it is still Placed. Once it moves to Processing or later, contact us with your order number.</p>
+                        <p>If an item arrives incorrect, missing or damaged, contact us with your order number and details so the team can review it. See the <a href="terms.php">Terms of Service</a> for more.</p>
+                    </div>
+                </details>
+            </div>
         </div>
 
     </div>
 
-    <section class="card reviews-card" id="reviews">
-        <div class="reviews-head">
-            <h2>Customer Reviews</h2>
-            <div class="reviews-summary">
-                <?php if ($reviewStats['count'] > 0): ?>
-                    <?= renderStars($reviewStats['average'], '1.15rem') ?>
-                    <strong><?= number_format($reviewStats['average'], 1) ?> out of 5</strong>
-                    <span class="muted">(<?= $reviewStats['count'] ?> review<?= $reviewStats['count'] === 1 ? '' : 's' ?>)</span>
-                <?php else: ?>
-                    <span class="muted">No reviews yet</span>
-                <?php endif; ?>
-            </div>
+    <section class="rv" id="reviews" aria-labelledby="rvHeading">
+        <div class="rv-head">
+            <h2 id="rvHeading">Customer Reviews</h2>
+            <?php if ($canReview || $canEditReview): ?>
+                <a href="#reviewForm" class="rv-btn"><i class="fa-solid fa-pen" aria-hidden="true"></i> <?= $canEditReview ? 'Edit your review' : 'Write a review' ?></a>
+            <?php elseif (!$isReviewCustomer && !isAdminLoggedIn()): ?>
+                <a href="login.php" class="rv-btn"><i class="fa-solid fa-pen" aria-hidden="true"></i> Write a review</a>
+            <?php elseif ($isReviewCustomer && !$myReview): ?>
+                <a href="#reviewNote" class="rv-btn is-muted" aria-describedby="reviewNote"><i class="fa-solid fa-pen" aria-hidden="true"></i> Write a review</a>
+            <?php endif; ?>
         </div>
+
+        <?php if ($reviewStats['count'] > 0): ?>
+            <?php $rvTotal = (int)$reviewStats['count']; ?>
+            <div class="rv-summary">
+                <div class="rv-score">
+                    <span class="rv-avg"><?= number_format($reviewStats['average'], 1) ?></span>
+                    <?= renderReviewStars($reviewStats['average'], 'rv-stars-lg') ?>
+                    <span class="rv-based">Based on <?= $rvTotal ?> review<?= $rvTotal === 1 ? '' : 's' ?></span>
+                </div>
+                <ul class="rv-bars" aria-label="Rating breakdown">
+                    <?php for ($barStar = 5; $barStar >= 1; $barStar--): ?>
+                        <?php $barCount = (int)$reviewRatingCounts[$barStar]; ?>
+                        <li class="rv-bar-row">
+                            <span class="rv-bar-label" aria-hidden="true"><?= $barStar ?> <i class="fa-solid fa-star"></i></span>
+                            <span class="rv-track" aria-hidden="true"><span class="rv-fill" style="width: <?= round($barCount / $rvTotal * 100, 2) ?>%"></span></span>
+                            <span class="rv-bar-count" aria-hidden="true"><?= $barCount ?></span>
+                            <span class="rv-sr"><?= $barStar ?> star<?= $barStar === 1 ? '' : 's' ?>: <?= $barCount ?> review<?= $barCount === 1 ? '' : 's' ?></span>
+                        </li>
+                    <?php endfor; ?>
+                </ul>
+            </div>
+        <?php endif; ?>
 
         <?php if ($isReviewCustomer): ?>
             <?php if ($myReview): ?>
@@ -447,11 +516,10 @@ require_once __DIR__ . '/includes/header.php';
                         <strong>Your review</strong>
                         <span class="tag"><?= htmlspecialchars(reviewStatusLabel($myReview)) ?></span>
                     </div>
-                    <?= renderStars($myReview['rating']) ?>
-                    <?php if ($myTitle !== ''): ?><h3 class="customer-review-title"><?= htmlspecialchars($myTitle) ?></h3><?php endif; ?>
+                    <?= renderReviewStars($myReview['rating']) ?>
                     <?php if ($myText !== ''): ?><p class="review-text"><?= nl2br(htmlspecialchars($myText)) ?></p><?php endif; ?>
                     <?= renderReviewPhotoGallery($myReviewPhotos) ?>
-                    <?php if ($myTitle === '' && $myText === '' && !$myReviewPhotos): ?>
+                    <?php if ($myText === '' && !$myReviewPhotos): ?>
                         <span class="faint">Rating only</span>
                     <?php endif; ?>
                     <div class="faint" style="font-size: .84rem;"><i class="fa-solid fa-circle-info"></i> <?= htmlspecialchars($myStatusText) ?></div>
@@ -464,68 +532,81 @@ require_once __DIR__ . '/includes/header.php';
                     $formReviewTitle = $reviewOld['review_title'] ?? ($myReview['review_title'] ?? '');
                     $formReviewText = $reviewOld['review_text'] ?? ($myReview['review_text'] ?? '');
                 ?>
-                <form method="POST" enctype="multipart/form-data" action="<?= htmlspecialchars($productUrl) ?>#reviews" class="subcard review-form" id="reviewForm">
+                <?php
+                    $rfPhotos = [];
+                    if ($canEditReview) {
+                        foreach ($myReviewPhotos as $photo) {
+                            $photoPathIsSafe = strpos($photo['image_path'], 'assets/uploads/review-photos/') === 0
+                                && strpos($photo['image_path'], '..') === false
+                                && is_file(__DIR__ . '/../' . $photo['image_path']);
+                            if ($photoPathIsSafe) {
+                                $rfPhotos[] = ['id' => (int)$photo['id'], 'url' => '../' . $photo['image_path']];
+                            }
+                        }
+                    }
+                    $rfOpen = $reviewFormError !== '' || !empty($reviewErrors);
+                ?>
+                <form method="POST" enctype="multipart/form-data" action="<?= htmlspecialchars($productUrl) ?>#reviews" class="rf" id="reviewForm" aria-labelledby="rfTitle"<?= $rfOpen ? '' : ' hidden' ?> data-photos="<?= htmlspecialchars(json_encode($rfPhotos), ENT_QUOTES, 'UTF-8') ?>" data-max-photos="<?= (int)REVIEW_PHOTO_MAX_COUNT ?>" data-max-bytes="<?= (int)REVIEW_PHOTO_MAX_BYTES ?>">
                     <?= csrfField() ?>
                     <input type="hidden" name="action" value="<?= $reviewActionValue ?>">
                     <input type="hidden" name="form_token" value="<?= htmlspecialchars($reviewToken) ?>">
                     <input type="hidden" name="order_id" value="<?= (int)$reviewOrderId ?>">
-                    <h3><?= $canEditReview ? 'Edit your review' : 'Write a review' ?></h3>
+
+                    <div class="rf-head">
+                        <h3 id="rfTitle"><?= $canEditReview ? 'Edit your review' : 'Write a review' ?></h3>
+                        <button type="button" class="rf-close" data-rf-close aria-label="Close review form"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                    </div>
+
+                    <div class="rf-product">
+                        <span class="rf-thumb">
+                            <?php if (!empty($product['image'])): ?>
+                                <img src="../<?= htmlspecialchars($product['image']) ?>" alt="">
+                            <?php else: ?>
+                                <i class="fa-solid fa-box-open" aria-hidden="true"></i>
+                            <?php endif; ?>
+                        </span>
+                        <span class="rf-product-text">
+                            <strong><?= htmlspecialchars($product['name']) ?></strong>
+                            <span><?= htmlspecialchars($seriesName) ?></span>
+                        </span>
+                    </div>
+
                     <?= alertBox('error', $reviewFormError) ?>
-                    <div class="field">
-                        <span class="label" id="ratingLabel">Your rating <span class="faint">(required)</span></span>
-                        <div class="rating-input" id="ratingGroup" role="radiogroup" aria-labelledby="ratingLabel" data-validate-hidden>
-                            <?php for ($star = 5; $star >= 1; $star--): ?>
-                                <input type="radio" id="rating<?= $star ?>" name="rating" value="<?= $star ?>" required data-error-target="#ratingGroup" data-msg-required="Please select a valid rating." <?= $selectedRating === (string)$star ? 'checked' : '' ?>>
-                                <label for="rating<?= $star ?>" title="<?= $star ?> star<?= $star === 1 ? '' : 's' ?>"><i class="fa-solid fa-star"></i></label>
+
+                    <div class="rf-field">
+                        <span class="rf-label" id="rfRatingLabel">Rating <span class="rf-note rf-required">(Required)</span></span>
+                        <div class="rf-stars" id="rfStars" role="radiogroup" aria-labelledby="rfRatingLabel" aria-describedby="rfRatingText">
+                            <?php for ($star = 1; $star <= 5; $star++): ?>
+                                <button type="button" class="rf-star" role="radio" aria-checked="<?= $selectedRating === (string)$star ? 'true' : 'false' ?>" aria-label="<?= $star ?> star<?= $star === 1 ? '' : 's' ?>" data-value="<?= $star ?>" tabindex="-1"><i class="fa-regular fa-star" aria-hidden="true"></i></button>
                             <?php endfor; ?>
+                            <span class="rf-rating-text" id="rfRatingText" aria-live="polite"></span>
                         </div>
-                        <?= fieldError($reviewErrors, 'rating') ?>
+                        <input type="hidden" name="rating" id="rfRatingInput" value="<?= htmlspecialchars($selectedRating) ?>">
+                        <div role="alert"><?= fieldError($reviewErrors, 'rating') ?></div>
                     </div>
-                    <div class="field">
-                        <label for="review_title">Review title <span class="faint">(optional)</span></label>
-                        <input id="review_title" name="review_title" type="text" maxlength="<?= REVIEW_TITLE_MAX_LENGTH ?>" value="<?= htmlspecialchars((string)$formReviewTitle) ?>" placeholder="Summarize your experience" class="input<?= invalidClass($reviewErrors, 'review_title') ?>"<?= invalidAttr($reviewErrors, 'review_title') ?>>
-                        <?= fieldError($reviewErrors, 'review_title') ?>
+
+                    <div class="rf-field">
+                        <label class="rf-label" for="review_text">Review <span class="rf-note">(Optional)</span></label>
+                        <div class="rf-textarea">
+                            <textarea id="review_text" name="review_text" rows="5" maxlength="<?= REVIEW_MAX_LENGTH ?>" placeholder="What did you like or dislike about this product?" aria-describedby="rfCount"<?= invalidAttr($reviewErrors, 'review_text') ?><?= $reviewErrors && !empty($reviewErrors['review_text']) ? ' class="is-invalid"' : '' ?>><?= htmlspecialchars((string)$formReviewText) ?></textarea>
+                            <span class="rf-count" id="rfCount" data-max="<?= (int)REVIEW_MAX_LENGTH ?>">0 / <?= (int)REVIEW_MAX_LENGTH ?></span>
+                        </div>
+                        <div role="alert"><?= fieldError($reviewErrors, 'review_text') ?></div>
                     </div>
-                    <div class="field">
-                        <label for="review_text">Your review <span class="faint">(optional)</span></label>
-                        <textarea id="review_text" name="review_text" rows="4" maxlength="<?= REVIEW_MAX_LENGTH ?>" data-counter placeholder="What did you like or dislike about this product?" class="textarea<?= invalidClass($reviewErrors, 'review_text') ?>"<?= invalidAttr($reviewErrors, 'review_text') ?>><?= htmlspecialchars((string)$formReviewText) ?></textarea>
-                        <?= fieldError($reviewErrors, 'review_text') ?>
+
+                    <div class="rf-field">
+                        <span class="rf-label" id="rfPhotosLabel">Photos <span class="rf-note">(Optional, up to <?= (int)REVIEW_PHOTO_MAX_COUNT ?>)</span></span>
+                        <div class="rf-slots" id="rfSlots" role="group" aria-labelledby="rfPhotosLabel" aria-describedby="rfPhotoHint"></div>
+                        <input type="file" id="rfFile" name="review_photos[]" accept="image/jpeg,image/png,image/webp" multiple hidden>
+                        <p class="rf-hint" id="rfPhotoHint">JPEG, PNG or WebP, up to <?= (int)round(REVIEW_PHOTO_MAX_BYTES / 1048576) ?> MB each</p>
+                        <div class="rf-error" id="rfPhotoError" role="alert"><?= !empty($reviewErrors['review_photos']) ? '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ' . htmlspecialchars($reviewErrors['review_photos']) : '' ?></div>
                     </div>
-                    <div class="field">
-                        <label for="review_photos">Photos <span class="faint">(optional, up to <?= REVIEW_PHOTO_MAX_COUNT ?>)</span></label>
-                        <input id="review_photos" name="review_photos[]" type="file" accept="image/jpeg,image/png,image/webp" multiple>
-                        <span class="faint">JPEG, PNG or WebP. Maximum <?= round(REVIEW_PHOTO_MAX_BYTES / 1048576) ?> MB per image.</span>
-                        <div class="review-photo-preview" id="reviewPhotoPreview" aria-live="polite"></div>
-                        <?= fieldError($reviewErrors, 'review_photos') ?>
-                    </div>
-                    <?php if ($canEditReview && $myReviewPhotos): ?>
-                        <fieldset class="review-existing-photos">
-                            <legend>Current photos</legend>
-                            <div class="review-photo-manage-grid">
-                                <?php foreach ($myReviewPhotos as $photo): ?>
-                                    <?php
-                                        $photoUrl = '../' . $photo['image_path'];
-                                        $photoPathIsSafe = strpos($photo['image_path'], 'assets/uploads/review-photos/') === 0
-                                            && strpos($photo['image_path'], '..') === false
-                                            && is_file(__DIR__ . '/../' . $photo['image_path']);
-                                    ?>
-                                    <?php if ($photoPathIsSafe): ?>
-                                        <label class="review-photo-manage">
-                                            <img src="<?= htmlspecialchars($photoUrl) ?>" alt="Current review photo">
-                                            <span><input type="checkbox" name="remove_photo_ids[]" value="<?= (int)$photo['id'] ?>"> Remove</span>
-                                        </label>
-                                    <?php endif; ?>
-                                <?php endforeach; ?>
-                            </div>
-                        </fieldset>
-                    <?php endif; ?>
-                    <div class="review-form-actions">
-                        <button type="submit" class="btn btn-primary" data-review-submit>
-                            <i class="fa-solid fa-paper-plane"></i> <?= $canEditReview ? 'Save changes' : 'Submit review' ?>
+
+                    <div class="rf-actions">
+                        <button type="submit" class="pdp-btn pdp-btn-primary" id="rfSubmit" data-review-submit disabled>
+                            <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> <?= $canEditReview ? 'Save changes' : 'Submit review' ?>
                         </button>
-                        <?php if ($canEditReview): ?>
-                            <a href="reviews.php" class="btn btn-ghost">My Reviews</a>
-                        <?php endif; ?>
+                        <button type="button" class="pdp-btn pdp-btn-secondary" data-rf-close>Cancel</button>
                     </div>
                 </form>
                 <?php if ($canEditReview): ?>
@@ -538,7 +619,7 @@ require_once __DIR__ . '/includes/header.php';
                     </form>
                 <?php endif; ?>
             <?php elseif (!$myReview): ?>
-                <div class="subcard review-note">
+                <div class="subcard review-note" id="reviewNote">
                     <i class="fa-solid fa-circle-info"></i> You can write a review once an order containing this product has been delivered to you.
                 </div>
             <?php endif; ?>
@@ -548,40 +629,65 @@ require_once __DIR__ . '/includes/header.php';
             </div>
         <?php endif; ?>
 
-        <nav class="review-filters" aria-label="Filter customer reviews by rating">
-            <a href="product.php?id=<?= (int)$id ?>#reviews" class="<?= $ratingFilter === null ? 'active' : '' ?>">All Ratings (<?= (int)$reviewStats['count'] ?>)</a>
-            <?php for ($filterStar = 5; $filterStar >= 1; $filterStar--): ?>
-                <a href="product.php?id=<?= (int)$id ?>&rating=<?= $filterStar ?>#reviews" class="<?= $ratingFilter === $filterStar ? 'active' : '' ?>"><?= $filterStar ?> Star<?= $filterStar === 1 ? '' : 's' ?> (<?= (int)$reviewRatingCounts[$filterStar] ?>)</a>
-            <?php endfor; ?>
-        </nav>
 
-        <?php if (empty($approvedReviews)): ?>
-            <p class="muted review-empty"><?= $ratingFilter === null ? 'Be the first to share your thoughts about this product.' : 'No reviews found for this rating.' ?></p>
-        <?php else: ?>
-            <div class="review-list">
-                <?php foreach ($approvedReviews as $review): ?>
-                    <article class="review-item">
-                        <div class="review-top">
-                            <div>
-                                <strong><?= htmlspecialchars($review['full_name']) ?></strong>
-                                <?php if (!empty($review['verified_purchase'])): ?><span class="tag review-verified">Verified purchase</span><?php endif; ?>
-                            </div>
-                            <span class="faint" style="font-size: .8rem;"><?= htmlspecialchars(date('M j, Y', strtotime($review['created_at']))) ?></span>
-                        </div>
-                        <?= renderStars($review['rating']) ?>
-                        <?php if (trim((string)($review['review_title'] ?? '')) !== ''): ?><h3 class="customer-review-title"><?= htmlspecialchars($review['review_title']) ?></h3><?php endif; ?>
-                        <?php if (trim((string)($review['review_text'] ?? '')) !== ''): ?><p class="review-text"><?= nl2br(htmlspecialchars($review['review_text'])) ?></p><?php endif; ?>
-                        <?= renderReviewPhotoGallery($approvedReviewPhotos[(int)$review['id']] ?? []) ?>
-                        <?php if (trim((string)($review['review_title'] ?? '')) === '' && trim((string)($review['review_text'] ?? '')) === '' && empty($approvedReviewPhotos[(int)$review['id']])): ?>
-                            <span class="faint">Rating only</span>
-                        <?php endif; ?>
-                    </article>
-                <?php endforeach; ?>
+        <?php if ($reviewStats['count'] < 1): ?>
+            <div class="rv-empty">
+                <i class="fa-regular fa-star" aria-hidden="true"></i>
+                <p>Be the first to review</p>
             </div>
+        <?php else: ?>
+            <form method="GET" action="product.php#reviews" class="rv-toolbar" id="rvFilters">
+                <input type="hidden" name="id" value="<?= (int)$id ?>">
+                <p class="rv-showing" role="status">Showing <?= (int)$filteredReviewCount ?> of <?= (int)$reviewStats['count'] ?> review<?= (int)$reviewStats['count'] === 1 ? '' : 's' ?></p>
+                <div class="rv-tray">
+                    <div class="rv-select">
+                        <label for="rvRating">Rating</label>
+                        <select id="rvRating" name="rating" onchange="this.form.submit()">
+                            <option value="">All ratings</option>
+                            <?php for ($optStar = 5; $optStar >= 1; $optStar--): ?>
+                                <option value="<?= $optStar ?>"<?= $ratingFilter === $optStar ? ' selected' : '' ?>><?= $optStar ?> star<?= $optStar === 1 ? '' : 's' ?></option>
+                            <?php endfor; ?>
+                        </select>
+                    </div>
+                    <div class="rv-select">
+                        <label for="rvSort">Sort</label>
+                        <select id="rvSort" name="sort" onchange="this.form.submit()">
+                            <option value="newest"<?= $reviewSort === 'newest' ? ' selected' : '' ?>>Newest</option>
+                            <option value="highest"<?= $reviewSort === 'highest' ? ' selected' : '' ?>>Highest rated</option>
+                            <option value="lowest"<?= $reviewSort === 'lowest' ? ' selected' : '' ?>>Lowest rated</option>
+                        </select>
+                    </div>
+                </div>
+                <noscript><button type="submit" class="rv-btn">Apply</button></noscript>
+            </form>
+
+            <?php if (empty($approvedReviews)): ?>
+                <p class="rv-none">No reviews match this rating.</p>
+            <?php else: ?>
+                <div class="rv-list">
+                    <?php foreach ($approvedReviews as $review): ?>
+                        <?php
+                            $rvText = trim((string)($review['review_text'] ?? ''));
+                            $rvPhotos = $approvedReviewPhotos[(int)$review['id']] ?? [];
+                        ?>
+                        <article class="rv-item">
+                            <div class="rv-item-top">
+                                <strong class="rv-name"><?= htmlspecialchars($review['full_name']) ?></strong>
+                                <time class="rv-date" datetime="<?= htmlspecialchars(date('Y-m-d', strtotime($review['created_at']))) ?>"><?= htmlspecialchars(date('M j, Y', strtotime($review['created_at']))) ?></time>
+                            </div>
+                            <?= renderReviewStars($review['rating']) ?>
+                            <?php if ($rvText !== ''): ?><p class="rv-text"><?= nl2br(htmlspecialchars($rvText)) ?></p><?php endif; ?>
+                            <?= renderReviewPhotoGallery($rvPhotos) ?>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
             <?php if ($reviewTotalPages > 1): ?>
                 <?php
-                    $reviewPageUrl = function ($page) use ($id, $ratingFilter) {
+                    $reviewPageUrl = function ($page) use ($id, $ratingFilter, $reviewSort) {
                         $params = ['id' => (int)$id, 'review_page' => (int)$page];
+                        if ($reviewSort !== 'newest') {
+                            $params['sort'] = $reviewSort;
+                        }
                         if ($ratingFilter !== null) {
                             $params['rating'] = $ratingFilter;
                         }
@@ -596,82 +702,276 @@ require_once __DIR__ . '/includes/header.php';
                     <?php if ($reviewPage < $reviewTotalPages): ?><a class="pager-link" href="<?= htmlspecialchars($reviewPageUrl($reviewPage + 1)) ?>">Next &raquo;</a><?php else: ?><span class="pager-link is-disabled">Next &raquo;</span><?php endif; ?>
                 </nav>
             <?php endif; ?>
+            <?php endif; ?>
         <?php endif; ?>
     </section>
+
+    <?php if ($relatedProducts): ?>
+        <section class="pdp-related" aria-labelledby="pdpRelatedHeading">
+            <h2 id="pdpRelatedHeading">More from <?= htmlspecialchars($seriesName) ?></h2>
+            <ul class="pdp-grid">
+                <?php foreach ($relatedProducts as $related): ?>
+                    <?php $relatedDimmed = in_array(smisProductAvailabilityState($related), ['out_of_stock', 'restocking'], true); ?>
+                    <li>
+                        <article class="pdp-card<?= $relatedDimmed ? ' is-image-dimmed' : '' ?>" aria-label="<?= htmlspecialchars($related['name'] . ', ₱' . number_format((float)$related['price'], 2), ENT_QUOTES, 'UTF-8') ?>">
+                            <a href="product.php?id=<?= (int)$related['id'] ?>" class="pdp-card-media" tabindex="-1" aria-hidden="true">
+                                <?php if (!empty($related['image'])): ?>
+                                    <img src="../<?= htmlspecialchars($related['image']) ?>" alt="" loading="lazy">
+                                <?php else: ?>
+                                    <i class="fa-solid fa-box-open ph-icon" aria-hidden="true"></i>
+                                <?php endif; ?>
+                            </a>
+                            <?= renderSaveButton($related) ?>
+                            <div class="pdp-card-body">
+                                <span class="pdp-card-series"><?= htmlspecialchars($seriesName) ?></span>
+                                <h3><a href="product.php?id=<?= (int)$related['id'] ?>"><?= htmlspecialchars($related['name']) ?></a></h3>
+                                <span class="pdp-card-price">₱<?= number_format((float)$related['price'], 2) ?></span>
+                            </div>
+                        </article>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </section>
+    <?php endif; ?>
 </div>
 
+<?php if ($canBuy): ?>
+<div class="pdp-bar" id="pdpBar">
+    <div class="pdp-bar-price"><span>Price</span><strong>₱<?= number_format($product['price'], 2) ?></strong></div>
+    <button type="button" class="pdp-btn pdp-btn-primary" data-pdp-bar-add onclick="addToCartQty(<?= (int)$product['id'] ?>, <?= htmlspecialchars(json_encode($product['name']), ENT_QUOTES) ?>)">
+        <i class="fa-solid fa-cart-plus" aria-hidden="true"></i> Add to cart
+    </button>
+</div>
+<?php endif; ?>
+
 <script>
-const reviewPhotoInput = document.getElementById('review_photos');
-const reviewPhotoPreview = document.getElementById('reviewPhotoPreview');
-const reviewPhotoPreviewUrls = [];
+(function () {
+    const form = document.getElementById('reviewForm');
+    if (!form) return;
 
-if (reviewPhotoInput && reviewPhotoPreview) {
-    function renderReviewPhotoSelection() {
-        reviewPhotoPreviewUrls.forEach(url => URL.revokeObjectURL(url));
-        reviewPhotoPreviewUrls.length = 0;
-        reviewPhotoPreview.replaceChildren();
+    const ratingLabels = ['Poor', 'Fair', 'Okay', 'Good', 'Great'];
+    const stars = Array.from(form.querySelectorAll('.rf-star'));
+    const ratingInput = document.getElementById('rfRatingInput');
+    const ratingText = document.getElementById('rfRatingText');
+    const submitButton = document.getElementById('rfSubmit');
+    let rating = parseInt(ratingInput.value, 10) || 0;
 
-        const remainingExisting = document.querySelectorAll('.review-existing-photos input[name="remove_photo_ids[]"]:checked').length
-            ? <?= count($myReviewPhotos) ?> - document.querySelectorAll('.review-existing-photos input[name="remove_photo_ids[]"]:checked').length
-            : <?= count($myReviewPhotos) ?>;
-        const selectedFiles = Array.from(reviewPhotoInput.files || []);
-        const totalCount = remainingExisting + selectedFiles.length;
-
-        selectedFiles.forEach((file, index) => {
-            if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return;
-            const url = URL.createObjectURL(file);
-            reviewPhotoPreviewUrls.push(url);
-            const item = document.createElement('div');
-            item.className = 'review-photo-preview-item';
-            const image = document.createElement('img');
-            image.src = url;
-            image.alt = 'Selected review photo preview';
-            const removeButton = document.createElement('button');
-            removeButton.type = 'button';
-            removeButton.className = 'review-photo-preview-remove';
-            removeButton.setAttribute('aria-label', 'Remove selected photo');
-            removeButton.textContent = 'Remove';
-            removeButton.addEventListener('click', function () {
-                if (typeof DataTransfer === 'undefined') return;
-                const transfer = new DataTransfer();
-                Array.from(reviewPhotoInput.files).forEach((selectedFile, selectedIndex) => {
-                    if (selectedIndex !== index) transfer.items.add(selectedFile);
-                });
-                reviewPhotoInput.files = transfer.files;
-                renderReviewPhotoSelection();
-            });
-            item.appendChild(image);
-            item.appendChild(removeButton);
-            reviewPhotoPreview.appendChild(item);
+    function paintStars(upTo) {
+        stars.forEach(function (star, index) {
+            const filled = index < upTo;
+            star.classList.toggle('is-filled', filled);
+            const icon = star.firstElementChild;
+            icon.classList.toggle('fa-solid', filled);
+            icon.classList.toggle('fa-regular', !filled);
         });
+    }
 
-        if (selectedFiles.length > <?= REVIEW_PHOTO_MAX_COUNT ?> || totalCount > <?= REVIEW_PHOTO_MAX_COUNT ?>) {
-            reviewPhotoInput.setCustomValidity('You can upload a maximum of <?= REVIEW_PHOTO_MAX_COUNT ?> images per review.');
-        } else if (selectedFiles.some(file => file.size > <?= REVIEW_PHOTO_MAX_BYTES ?>)) {
-            reviewPhotoInput.setCustomValidity('The uploaded image exceeds the maximum allowed file size.');
-        } else if (selectedFiles.some(file => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
-            reviewPhotoInput.setCustomValidity('Please upload a valid image file.');
-        } else {
-            reviewPhotoInput.setCustomValidity('');
+    function setRating(value, focus) {
+        rating = value;
+        ratingInput.value = value ? String(value) : '';
+        stars.forEach(function (star, index) {
+            const checked = index + 1 === value;
+            star.setAttribute('aria-checked', checked ? 'true' : 'false');
+            star.tabIndex = checked || (!value && index === 0) ? 0 : -1;
+        });
+        paintStars(value);
+        ratingText.textContent = value ? ratingLabels[value - 1] : '';
+        submitButton.disabled = !value;
+        if (focus && value) stars[value - 1].focus();
+    }
+
+    stars.forEach(function (star, index) {
+        star.addEventListener('click', function () { setRating(index + 1, false); });
+        star.addEventListener('mouseenter', function () { paintStars(index + 1); });
+        star.addEventListener('mouseleave', function () { paintStars(rating); });
+        star.addEventListener('keydown', function (event) {
+            let next = null;
+            if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = Math.min(5, (rating || index) + 1);
+            else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = Math.max(1, (rating || index + 2) - 1);
+            else if (event.key === ' ' || event.key === 'Enter') next = index + 1;
+            if (next === null) return;
+            event.preventDefault();
+            setRating(next, true);
+        });
+    });
+    setRating(rating, false);
+
+    const textarea = document.getElementById('review_text');
+    const count = document.getElementById('rfCount');
+    function updateCount() {
+        count.textContent = textarea.value.length + ' / ' + count.dataset.max;
+    }
+    textarea.addEventListener('input', updateCount);
+    updateCount();
+
+    const slotsBox = document.getElementById('rfSlots');
+    const fileInput = document.getElementById('rfFile');
+    const photoError = document.getElementById('rfPhotoError');
+    const maxPhotos = parseInt(form.dataset.maxPhotos, 10) || 3;
+    const maxBytes = parseInt(form.dataset.maxBytes, 10) || 5242880;
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    let existing = [];
+    try { existing = JSON.parse(form.dataset.photos || '[]'); } catch (e) { existing = []; }
+    const removedIds = [];
+    let newFiles = [];
+    let previews = [];
+
+    function showPhotoError(message) {
+        photoError.textContent = '';
+        if (message) {
+            const icon = document.createElement('i');
+            icon.className = 'fa-solid fa-circle-exclamation';
+            icon.setAttribute('aria-hidden', 'true');
+            photoError.appendChild(icon);
+            photoError.appendChild(document.createTextNode(' ' + message));
         }
     }
 
-    reviewPhotoInput.addEventListener('change', renderReviewPhotoSelection);
-    document.querySelectorAll('.review-existing-photos input[name="remove_photo_ids[]"]').forEach(function (checkbox) {
-        checkbox.addEventListener('change', renderReviewPhotoSelection);
-    });
-}
+    function syncFiles() {
+        if (typeof DataTransfer === 'undefined') return;
+        const transfer = new DataTransfer();
+        newFiles.forEach(function (file) { transfer.items.add(file); });
+        fileInput.files = transfer.files;
+    }
 
-const reviewForm = document.getElementById('reviewForm');
-if (reviewForm) {
-    reviewForm.addEventListener('submit', function () {
-        const submitButton = this.querySelector('[data-review-submit]');
-        if (submitButton) {
-            submitButton.disabled = true;
-            submitButton.textContent = 'Saving review...';
+    function syncRemoved() {
+        form.querySelectorAll('input[data-removed-photo]').forEach(function (node) { node.remove(); });
+        removedIds.forEach(function (id) {
+            const hidden = document.createElement('input');
+            hidden.type = 'hidden';
+            hidden.name = 'remove_photo_ids[]';
+            hidden.value = String(id);
+            hidden.setAttribute('data-removed-photo', '1');
+            form.appendChild(hidden);
+        });
+    }
+
+    function filledSlot(src, label, onRemove) {
+        const slot = document.createElement('div');
+        slot.className = 'rf-slot is-filled';
+        slot.setAttribute('role', 'listitem');
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = label;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'rf-slot-remove';
+        remove.setAttribute('aria-label', 'Remove ' + label);
+        remove.innerHTML = '<span aria-hidden="true"><i class="fa-solid fa-xmark"></i></span>';
+        remove.addEventListener('click', onRemove);
+        slot.appendChild(img);
+        slot.appendChild(remove);
+        return slot;
+    }
+
+    function renderSlots() {
+        previews.forEach(function (url) { URL.revokeObjectURL(url); });
+        previews = [];
+        slotsBox.replaceChildren();
+        slotsBox.setAttribute('role', 'list');
+        let used = 0;
+        existing.forEach(function (photo, index) {
+            if (removedIds.indexOf(photo.id) !== -1) return;
+            used++;
+            slotsBox.appendChild(filledSlot(photo.url, 'current photo ' + used, function () {
+                removedIds.push(photo.id);
+                showPhotoError('');
+                syncRemoved();
+                renderSlots();
+            }));
+        });
+        newFiles.forEach(function (file, index) {
+            used++;
+            const url = URL.createObjectURL(file);
+            previews.push(url);
+            slotsBox.appendChild(filledSlot(url, 'photo ' + file.name, function () {
+                newFiles.splice(index, 1);
+                showPhotoError('');
+                syncFiles();
+                renderSlots();
+            }));
+        });
+        for (let i = used; i < maxPhotos; i++) {
+            if (i === used) {
+                const add = document.createElement('button');
+                add.type = 'button';
+                add.className = 'rf-slot rf-slot-add';
+                add.setAttribute('role', 'listitem');
+                add.innerHTML = '<span aria-hidden="true">+</span><span>Add photo</span>';
+                add.setAttribute('aria-label', 'Add photo');
+                add.addEventListener('click', function () { fileInput.click(); });
+                slotsBox.appendChild(add);
+            } else {
+                const empty = document.createElement('div');
+                empty.className = 'rf-slot rf-slot-empty';
+                empty.setAttribute('role', 'listitem');
+                empty.setAttribute('aria-hidden', 'true');
+                slotsBox.appendChild(empty);
+            }
         }
+    }
+
+    fileInput.addEventListener('change', function () {
+        const picked = Array.from(fileInput.files || []);
+        const kept = newFiles.slice();
+        let message = '';
+        const used = existing.filter(function (photo) { return removedIds.indexOf(photo.id) === -1; }).length + kept.length;
+        let room = maxPhotos - used;
+        picked.forEach(function (file) {
+            if (kept.indexOf(file) !== -1) return;
+            if (allowed.indexOf(file.type) === -1) {
+                message = '\u201c' + file.name + '\u201d is not a JPEG, PNG or WebP image.';
+            } else if (file.size > maxBytes) {
+                message = '\u201c' + file.name + '\u201d is larger than ' + Math.round(maxBytes / 1048576) + ' MB.';
+            } else if (room < 1) {
+                message = 'You can add up to ' + maxPhotos + ' photos.';
+            } else {
+                kept.push(file);
+                room--;
+            }
+        });
+        newFiles = kept;
+        syncFiles();
+        showPhotoError(message);
+        renderSlots();
     });
-}
+
+    syncRemoved();
+    renderSlots();
+
+    function openForm() {
+        form.hidden = false;
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        const target = stars.find(function (star) { return star.tabIndex === 0; }) || stars[0];
+        target.focus({ preventScroll: true });
+    }
+
+    let opener = null;
+    function closeForm() {
+        form.hidden = true;
+        if (opener) opener.focus();
+    }
+
+    document.querySelectorAll('a[href="#reviewForm"]').forEach(function (link) {
+        link.addEventListener('click', function (event) {
+            event.preventDefault();
+            opener = link;
+            openForm();
+        });
+    });
+    form.querySelectorAll('[data-rf-close]').forEach(function (button) {
+        button.addEventListener('click', closeForm);
+    });
+    form.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') closeForm();
+    });
+    if (window.location.hash === '#reviewForm' && form.hidden) openForm();
+
+    form.addEventListener('submit', function () {
+        submitButton.disabled = true;
+        submitButton.textContent = 'Saving review...';
+    });
+})();
 </script>
 
 <script>
@@ -730,6 +1030,13 @@ function updateAvailableQuantity(available) {
     const controls = document.getElementById('pdPurchaseControls');
     const noAdditionalStock = document.getElementById('pdNoAdditionalStock');
     if (!input || !controls || !noAdditionalStock) return;
+
+    const availableLabel = document.getElementById('pdAvailable');
+    if (availableLabel) {
+        availableLabel.textContent = pdMaxQty + (<?= $isPreOrder ? 'true' : 'false' ?> ? ' available for pre-order' : ' available');
+    }
+    const stickyBar = document.getElementById('pdpBar');
+    if (stickyBar) stickyBar.hidden = pdMaxQty === 0;
 
     if (pdMaxQty === 0) {
         controls.hidden = true;
@@ -798,6 +1105,7 @@ function setPurchaseBusy(isBusy) {
     const buyButton = document.getElementById('buyNowLink');
     const input = document.getElementById('pdQty');
     if (addButton) addButton.disabled = isBusy;
+    document.querySelectorAll('[data-pdp-bar-add]').forEach(button => { button.disabled = isBusy; });
     if (input) input.disabled = isBusy || pdMaxQty < 1;
     if (buyButton) {
         if (isBusy) {

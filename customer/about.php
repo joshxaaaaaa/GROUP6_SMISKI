@@ -1,6 +1,34 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
 $db = getDB();
+$figureStmt = $db->query("SELECT p.name, p.image
+                          FROM products p
+                          WHERE p.status = 'active'
+                            AND p.image IS NOT NULL
+                            AND p.image <> ''
+                            AND p.name NOT LIKE '%Bundle Series'
+                          ORDER BY p.id ASC
+                          LIMIT 3");
+$aboutFigures = $figureStmt->fetchAll(PDO::FETCH_ASSOC);
+
+$seriesFigureStmt = $db->query("SELECT p.name, p.image, p.category_id
+                                FROM products p
+                                WHERE p.status = 'active'
+                                  AND p.image IS NOT NULL
+                                  AND p.image <> ''
+                                  AND p.category_id IS NOT NULL
+                                  AND p.name NOT LIKE '%Bundle Series'
+                                ORDER BY p.category_id ASC, p.id ASC");
+$storyFigures = [];
+foreach ($seriesFigureStmt->fetchAll(PDO::FETCH_ASSOC) as $seriesFigure) {
+    if (!isset($storyFigures[$seriesFigure['category_id']])) {
+        $storyFigures[$seriesFigure['category_id']] = $seriesFigure;
+    }
+    if (count($storyFigures) === 3) {
+        break;
+    }
+}
+$storyFigures = array_values($storyFigures);
 
 $teamDir = __DIR__ . '/../assets/team/';
 $teamMembers = [];
@@ -24,54 +52,65 @@ foreach ([
 
 require_once __DIR__ . '/includes/header.php';
 ?>
-<div class="container narrow">
+<div class="container about-page">
 
     <section class="about-hero">
-        <img src="../assets/ecommerce-logo.png" alt="Project Smiski logo">
+        <img class="about-hero-logo" src="../assets/ecommerce-logo.png" alt="Project Smiski logo">
         <h1>About Project Smiski</h1>
-        <p>Bringing the quiet charm of curious little figures into your everyday spaces, one glow-in-the-dark surprise at a time.</p>
+        <p>Little glow-in-the-dark friends for your everyday spaces.</p>
     </section>
 
-    <section class="section">
-        <div class="card split" style="padding: clamp(1.5rem, 4vw, 2.5rem);">
-            <div class="prose">
-                <h2 style="font-size: 1.7rem; margin-bottom: 1rem;">Finding joy in the little corners</h2>
-                <p>Project Smiski began as a personal fascination with the whimsical world of companion figures. Founded out of a deep love for things that peek out from bookshelves, desk corners, and potted plants, our store was created to be a safe haven for fellow collectors.</p>
-                <p><strong>The Smiski philosophy:</strong> even in the quietest or darkest corners of life, there's always a little light and joy to be found. These phosphorescent creatures bring a subtle sense of comfort and magic to busy, modern spaces.</p>
+    <section class="about-story about-section" aria-labelledby="aboutStoryTitle">
+        <div class="about-story-copy">
+            <h2 id="aboutStoryTitle">Finding joy in the little corners</h2>
+            <p>Project Smiski began as a personal fascination with companion figures, the kind that peek out from bookshelves, desk corners and potted plants.</p>
+            <p>Our mission is to share that joy with fellow collectors through authentic figures that turn ordinary spaces into magical hiding spots.</p>
+        </div>
+        <div class="about-story-shelf" aria-hidden="true">
+            <div class="about-story-glow"></div>
+            <div class="about-story-figures">
+                <?php foreach ($storyFigures as $figure): ?>
+                    <img src="../<?= htmlspecialchars($figure['image']) ?>" alt="" loading="lazy">
+                <?php endforeach; ?>
+                <?php if (empty($storyFigures)): ?>
+                    <i class="fa-solid fa-ghost"></i>
+                <?php endif; ?>
             </div>
-            <div class="pedestal" style="aspect-ratio: 1/1; border-radius: var(--r-lg); border: 1px solid var(--line); flex-direction: column; text-align:center; padding: 2rem;">
-                <i class="fa-solid fa-store" style="font-size: 3.2rem; color: var(--glow-deep); margin-bottom: 1rem; position:relative; z-index:1;"></i>
-                <h3 style="font-size: 1.2rem; position:relative; z-index:1;">The Smiski Sanctuary</h3>
-                <p class="muted" style="font-size: .9rem; position:relative; z-index:1; margin-top:.4rem;">Curated with care for collectors who appreciate the quiet, quirky moments of everyday life.</p>
-            </div>
+            <span class="about-story-ledge"></span>
         </div>
     </section>
 
-    <section class="section">
-        <div class="section-head"><h2>Why collect with us?</h2></div>
-        <div class="perk-grid">
-            <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-shield-halved"></i></div><div><h4>100% authentic</h4><p>Guaranteed original, top-quality figures delivered to your doorstep.</p></div></div>
-            <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-layer-group"></i></div><div><h4>Direct collection</h4><p>Complete and select your desired figures without relying entirely on blind box luck.</p></div></div>
-            <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-box-open"></i></div><div><h4>Collector-safe packaging</h4><p>Packed with protective layers to guard boxes and figures against dents or damage.</p></div></div>
-            <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-comments"></i></div><div><h4>Collector friendly</h4><p>Approachable support ready to help with series questions and updates.</p></div></div>
+    <section class="about-section" aria-labelledby="aboutBenefitsTitle">
+        <h2 class="about-section-title" id="aboutBenefitsTitle">Why collect with us?</h2>
+        <div class="about-benefit-grid">
+            <article class="about-benefit-card">
+                <span class="about-benefit-icon" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></span>
+                <h3>100% authentic</h3>
+                <p>Original figures, delivered to your door.</p>
+            </article>
+            <article class="about-benefit-card">
+                <span class="about-benefit-icon" aria-hidden="true"><i class="fa-solid fa-table-cells-large"></i></span>
+                <h3>Direct collection</h3>
+                <p>Choose the figures you want. No blind boxes.</p>
+            </article>
+            <article class="about-benefit-card">
+                <span class="about-benefit-icon" aria-hidden="true"><i class="fa-solid fa-box-open"></i></span>
+                <h3>Safe packaging</h3>
+                <p>Protective layers guard against dents and damage.</p>
+            </article>
+            <article class="about-benefit-card">
+                <span class="about-benefit-icon" aria-hidden="true"><i class="fa-solid fa-comments"></i></span>
+                <h3>Friendly support</h3>
+                <p>Quick help with series questions and updates.</p>
+            </article>
         </div>
     </section>
 
-    <section class="section">
-        <div class="section-head"><h2>Mission and core values</h2></div>
-        <div class="perk-grid">
-            <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-bullseye"></i></div><div><h4>Our mission</h4><p>To spread joy and spark imagination by providing accessible, authentic collectible figures that turn ordinary spaces into magical hiding spots.</p></div></div>
-            <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-heart"></i></div><div><h4>Customer first</h4><p>We treat every order with care, with secure packaging and a delightful buying experience for fellow collectors.</p></div></div>
-            <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-shield-halved"></i></div><div><h4>Transparency and trust</h4><p>Guaranteed authentic figures and honest service. No hidden gimmicks, just collecting passion you can rely on.</p></div></div>
-            <div class="card perk"><div class="perk-icon"><i class="fa-solid fa-bolt"></i></div><div><h4>Continuous innovation</h4><p>Constantly improving our platform, expanding our catalog, and connecting with a growing community of enthusiasts.</p></div></div>
-        </div>
-    </section>
-
-    <section class="section" style="margin-bottom:0;">
-        <div class="section-head"><h2>Meet our team</h2></div>
+    <section class="about-section about-team" aria-labelledby="aboutTeamTitle">
+        <h2 class="about-section-title" id="aboutTeamTitle">Meet our team</h2>
         <div class="team-grid">
             <?php foreach ($teamMembers as $member): ?>
-                <article class="card team-card">
+                <article class="team-card">
                     <div class="team-photo">
                         <?php if ($member['photo']): ?>
                             <img src="<?= htmlspecialchars($member['photo']) ?>" alt="<?= htmlspecialchars($member['name']) ?>" loading="lazy">
@@ -84,6 +123,21 @@ require_once __DIR__ . '/includes/header.php';
                 </article>
             <?php endforeach; ?>
         </div>
+    </section>
+
+    <section class="about-contact" aria-labelledby="aboutContactTitle">
+        <div class="about-contact-figure" aria-hidden="true">
+            <?php if (!empty($aboutFigures[1]['image'])): ?>
+                <img src="../<?= htmlspecialchars($aboutFigures[1]['image']) ?>" alt="" loading="lazy">
+            <?php else: ?>
+                <i class="fa-solid fa-ghost"></i>
+            <?php endif; ?>
+        </div>
+        <div class="about-contact-copy">
+            <h2 id="aboutContactTitle">Have a question?</h2>
+            <p>Ask us about a series, an order or a figure you're looking for.</p>
+        </div>
+        <button type="button" class="btn btn-primary about-contact-button" onclick="openContactPane()">Contact Us</button>
     </section>
 </div>
 

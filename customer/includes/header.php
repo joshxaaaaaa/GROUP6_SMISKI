@@ -41,6 +41,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="../assets/css/smiski.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/smiski.css') ?>">
+    <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/aqua-pages.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
     <?php if ($smisWidgetEnabled): ?>
     <link rel="stylesheet" href="../assets/css/smis-chat.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/smis-chat.css') ?>">
@@ -180,19 +181,20 @@ if ($isSignedIn && !$isAdminView) {
         <button type="button" class="nav-burger" id="navClose" aria-label="Close menu" style="display:inline-flex;"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <nav class="drawer-links" aria-label="Menu links">
-        <a href="home.php" <?= $navAttrs('nav-link', ['home.php']) ?>><i class="fa-solid fa-house" aria-hidden="true"></i> Home</a>
-        <a href="index.php" <?= $navAttrs('nav-link', ['index.php']) ?>><i class="fa-solid fa-store" aria-hidden="true"></i> Products</a>
-        <a href="about.php" <?= $navAttrs('nav-link', ['about.php']) ?>><i class="fa-solid fa-circle-info" aria-hidden="true"></i> About Us</a>
-        <?php if (isCustomerLoggedIn() && !$isAdminView): ?>
-            <a href="profile.php" <?= $navAttrs('nav-link', ['profile.php', 'change_password.php']) ?>><i class="fa-solid fa-user-gear" aria-hidden="true"></i> My Account</a>
-            <a href="reviews.php" <?= $navAttrs('nav-link', ['reviews.php']) ?>><i class="fa-solid fa-star" aria-hidden="true"></i> My Reviews</a>
-        <?php endif; ?>
+        <a href="home.php" <?= $navAttrs('nav-link', ['home.php']) ?>>Home</a>
+        <a href="index.php" <?= $navAttrs('nav-link', ['index.php']) ?>>Products</a>
+        <a href="about.php" <?= $navAttrs('nav-link', ['about.php']) ?>>About Us</a>
         <?php if ($isAdminView): ?>
             <a href="../admin/index.php" class="nav-link"><i class="fa-solid fa-gauge" aria-hidden="true"></i> Admin Dashboard</a>
-            <button type="button" class="nav-link" disabled><i class="fa-solid fa-envelope" aria-hidden="true"></i> Contact Us</button>
+            <button type="button" class="nav-link" disabled>Contact Us</button>
         <?php else: ?>
-            <button type="button" class="nav-link" onclick="closeNavDrawer(); openContactPane();"><i class="fa-solid fa-envelope" aria-hidden="true"></i> Contact Us</button>
+            <button type="button" class="nav-link" onclick="closeNavDrawer(); openContactPane();">Contact Us</button>
         <?php endif; ?>
+        <?php if (!$isAdminView): ?>
+            <a href="saved.php" <?= $navAttrs('nav-link drawer-extra', ['saved.php']) ?>><i class="fa-solid fa-heart" aria-hidden="true"></i> Saved List</a>
+        <?php endif; ?>
+        <a href="orders.php" <?= $navAttrs('nav-link drawer-extra', ['orders.php']) ?>><i class="fa-solid fa-receipt" aria-hidden="true"></i> Track Orders</a>
+        <a href="messages.php" <?= $navAttrs('nav-link drawer-extra', ['messages.php']) ?>><i class="fa-solid fa-comments" aria-hidden="true"></i> My Messages</a>
     </nav>
 
     <div class="drawer-theme">
@@ -203,7 +205,6 @@ if ($isSignedIn && !$isAdminView) {
 
     <div class="drawer-foot">
         <?php if ($isSignedIn): ?>
-            <span class="user-chip" style="max-width:none;"><i class="fa-solid <?= $isAdminView ? 'fa-user-shield' : 'fa-user' ?>" aria-hidden="true"></i> <span><?= htmlspecialchars($_SESSION['user_name']) ?></span></span>
             <a href="logout.php" class="btn btn-secondary btn-block" onclick="closeNavDrawer(); return openLogoutConfirm(event)"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Logout</a>
         <?php else: ?>
             <a href="login.php" class="btn btn-secondary btn-block">Log In</a>
@@ -277,7 +278,8 @@ if ($globalFlashSuccess !== '' || $globalFlashError !== ''):
 
 <script src="../assets/js/form-validation.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/form-validation.js') ?>"></script>
 <script src="../assets/js/confirm-dialog.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/confirm-dialog.js') ?>"></script>
-<script src="../assets/js/saved-list.js"></script>
+<script src="../assets/js/saved-list.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/saved-list.js') ?>"></script>
+<script src="../assets/js/undo-pill.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/undo-pill.js') ?>"></script>
 <script src="../assets/js/theme-toggle.js"></script>
 <script>
 window.CSRF_TOKEN = <?= json_encode(csrfToken()) ?>;

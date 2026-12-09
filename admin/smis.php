@@ -44,20 +44,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setFlash('success', $deleted ? $deleted . ' expired conversation(s) deleted.' : 'No conversations are past the retention period.');
         } elseif ($action === 'test') {
             if (!geminiEnabled()) {
-                setFlash('error', 'No Gemini API key is set. Add it to config/gemini.local.php or the GEMINI_API_KEY environment variable.');
+                unset($_SESSION['smis_gemini_test']);
             } else {
                 $started = microtime(true);
+                $keyFingerprint = hash('sha256', geminiConfig()['api_key']);
                 try {
-                    $res = geminiGenerateContent([['role' => 'user', 'parts' => [['text' => 'Reply with the single word OK.']]]], 'You are a connection test. Reply with OK.', [], 'AUTO', 20);
+                    geminiGenerateContent([['role' => 'user', 'parts' => [['text' => 'Reply with the single word OK.']]]], 'You are a connection test. Reply with OK.', [], 'AUTO', 20);
                     $ms = (int)round((microtime(true) - $started) * 1000);
-                    $answer = '';
-                    foreach ($res['candidates'][0]['content']['parts'] ?? [] as $p) {
-                        if (isset($p['text']) && empty($p['thought'])) {
-                            $answer .= $p['text'];
-                        }
-                    }
                     logActivity($adminId, 'SMIS_SETTINGS', 'Gemini connection test passed (' . $ms . ' ms)');
-                    setFlash('success', 'Gemini is working: model ' . geminiConfig()['model'] . ' answered "' . mb_substr(trim($answer), 0, 40) . '" in ' . number_format($ms) . ' ms.');
+                    $_SESSION['smis_gemini_test'] = [
+                        'fingerprint' => $keyFingerprint,
+                        'status' => 'connected',
+                        'message' => 'Connected to Gemini (model ' . geminiConfig()['model'] . ' · ' . number_format($ms) . ' ms).',
+                    ];
                 } catch (GeminiException $e) {
                     $hints = [
                         0 => 'Could not connect to Google. Check that PHP cURL can make HTTPS requests from this server (SSL certificates, firewall).',
@@ -69,7 +68,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ];
                     $hint = $hints[$e->httpStatus] ?? 'Gemini returned an error.';
                     logActivity($adminId, 'SMIS_ERROR', 'Gemini connection test failed (HTTP ' . $e->httpStatus . ')');
-                    setFlash('error', 'Gemini connection test failed. ' . $hint . ' Details: ' . mb_substr($e->getMessage(), 0, 220));
+                    $_SESSION['smis_gemini_test'] = [
+                        'fingerprint' => $keyFingerprint,
+                        'status' => 'error',
+                        'message' => 'Gemini connection test failed. ' . $hint . ' Details: ' . mb_substr($e->getMessage(), 0, 220),
+                    ];
                 }
             }
         } elseif ($action === 'delete') {
@@ -82,13 +85,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setFlash('success', 'Conversation #' . $id . ' deleted.');
         }
     } catch (Exception $e) {
-        setFlash('error', safeErrorMessage($e, 'SMIS admin action failed'));
+        if ($action === 'test' && geminiEnabled()) {
+            $_SESSION['smis_gemini_test'] = [
+                'fingerprint' => hash('sha256', geminiConfig()['api_key']),
+                'status' => 'error',
+                'message' => safeErrorMessage($e, 'Gemini connection test failed.'),
+            ];
+        } else {
+            setFlash('error', safeErrorMessage($e, 'SMIS admin action failed'));
+        }
     }
     redirectTo('smis.php');
 }
 
 $config = geminiConfig();
 $keySet = geminiEnabled();
+if (strpos($error, 'No Gemini API key is set.') === 0) {
+    $error = '';
+}
+$keyFingerprint = $keySet ? hash('sha256', $config['api_key']) : '';
+$testResult = $_SESSION['smis_gemini_test'] ?? null;
+if (
+    !$keySet
+    || !is_array($testResult)
+    || !isset($testResult['fingerprint'], $testResult['status'], $testResult['message'])
+    || !is_string($testResult['fingerprint'])
+    || !is_string($testResult['status'])
+    || !is_string($testResult['message'])
+    || !hash_equals($keyFingerprint, (string)$testResult['fingerprint'])
+    || !in_array($testResult['status'], ['connected', 'error'], true)
+) {
+    unset($_SESSION['smis_gemini_test']);
+    $testResult = null;
+}
 $enabledSetting = $schemaReady ? getSetting('smis_enabled', '1') === '1' : false;
 $retention = $schemaReady ? smisRetentionDays() : SMIS_DEFAULT_RETENTION_DAYS;
 
@@ -136,6 +165,15 @@ if ($schemaReady) {
 }
 
 $live = $keySet && $schemaReady && $enabledSetting;
+$testStatus = $testResult['status'] ?? '';
+$statusLabel = !$keySet
+    ? 'Not configured'
+    : ($testStatus === 'error'
+        ? 'Error'
+        : ($testStatus === 'connected' && $live ? 'Active' : 'Configured'));
+$statusClass = $statusLabel === 'Active'
+    ? 'pill-ok'
+    : ($statusLabel === 'Error' ? 'pill-bad' : ($statusLabel === 'Configured' ? 'pill-info' : 'pill-warn'));
 
 require_once __DIR__ . '/includes/header.php';
 ?>
@@ -155,21 +193,28 @@ require_once __DIR__ . '/includes/header.php';
 
 <?php if (!$schemaReady): ?>
     <div class="alert alert-danger" role="alert"><i class="fa-solid fa-database"></i> <span>The SMIS tables are missing. Initialize the database using <code>database.sql</code>, then reload this page.</span></div>
-<?php elseif (!$keySet): ?>
-    <div class="alert alert-danger" role="alert"><i class="fa-solid fa-key"></i> <span>No Gemini API key is set, so SMIS is hidden from customers. Add the key to <code>config/gemini.local.php</code> (see <code>SMIS_SETUP.md</code>).</span></div>
+<?php endif; ?>
+<?php if (!$keySet): ?>
+    <div class="alert alert-danger smis-key-alert" role="alert"><i class="fa-solid fa-key" aria-hidden="true"></i> <span><strong>Gemini API key missing.</strong> SMIS is hidden from customers until a key is set. <a href="#smis-how-to-fix">How to fix</a></span></div>
+<?php endif; ?>
+
+<?php if (!$keySet): ?>
+<div class="a-card" id="smis-how-to-fix">
+    <h2 class="smis-h">How to fix</h2>
+    <ol class="smis-steps">
+        <li>Create an API key in Google AI Studio.</li>
+        <li>Add it to <code>config/gemini.local.php</code>, or set the <code>GEMINI_API_KEY</code> environment variable.</li>
+        <li>Reload this page, then use Test connection to check it.</li>
+    </ol>
+    <p class="muted">Full steps are in <code>SMIS_SETUP.md</code>.</p>
+</div>
 <?php endif; ?>
 
 <div class="kpi-grid">
     <div class="kpi">
         <div class="kpi-top"><span>Status</span><div class="kpi-icon"><i class="fa-solid fa-robot"></i></div></div>
         <div class="kpi-value" style="font-size:1.3rem;">
-            <?php if ($live): ?>
-                <span class="status-pill pill-ok lg"><i class="fa-solid fa-circle"></i> Live</span>
-            <?php elseif ($schemaReady && !$enabledSetting): ?>
-                <span class="status-pill pill-mute lg">Switched off</span>
-            <?php else: ?>
-                <span class="status-pill pill-warn lg">Not configured</span>
-            <?php endif; ?>
+            <span class="status-pill <?= $statusClass ?> lg"><?= htmlspecialchars($statusLabel) ?></span>
         </div>
         <div class="kpi-note">Model: <?= htmlspecialchars($config['model']) ?></div>
     </div>
@@ -207,10 +252,21 @@ require_once __DIR__ . '/includes/header.php';
         </form>
         <h2 style="font-size:1.05rem;margin:1.3rem 0 .4rem;">Check the Gemini connection</h2>
         <p class="muted" style="font-size:.88rem;margin-bottom:1rem;">Sends one short test question to Gemini from this server. Use it after deploying or changing the key.</p>
+        <?php if ($testResult): ?>
+            <div class="alert <?= $testResult['status'] === 'connected' ? 'alert-success' : 'alert-danger' ?>" role="status">
+                <i class="fa-solid <?= $testResult['status'] === 'connected' ? 'fa-circle-check' : 'fa-triangle-exclamation' ?>" aria-hidden="true"></i>
+                <span><?= htmlspecialchars($testResult['message']) ?></span>
+            </div>
+        <?php endif; ?>
         <form method="POST">
             <?= csrfField() ?>
             <input type="hidden" name="action" value="test">
-            <button type="submit" class="btn btn-secondary" <?= $keySet ? '' : 'disabled' ?>><i class="fa-solid fa-plug-circle-check"></i> Test connection</button>
+            <button type="submit" class="btn btn-secondary" <?= $keySet && $schemaReady ? '' : 'disabled aria-describedby="testDisabledWhy"' ?>><i class="fa-solid fa-plug-circle-check"></i> <?= $testResult ? 'Test again' : 'Test connection' ?></button>
+            <?php if (!$keySet): ?>
+                <p id="testDisabledWhy" class="hint">Disabled because no Gemini API key is set. Add a key first.</p>
+            <?php elseif (!$schemaReady): ?>
+                <p id="testDisabledWhy" class="hint">Initialize the SMIS tables before testing the connection.</p>
+            <?php endif; ?>
         </form>
     </div>
     <div class="a-card">
@@ -277,7 +333,7 @@ require_once __DIR__ . '/includes/header.php';
             </thead>
             <tbody>
                 <?php if (!$conversations): ?>
-                    <tr><td colspan="6" class="empty-row">No SMIS conversations yet.</td></tr>
+                    <tr><td colspan="6" class="empty-row">No SMIS conversations yet. They appear here after a customer chats with SMIS.</td></tr>
                 <?php else: ?>
                     <?php foreach ($conversations as $c): ?>
                         <tr>
@@ -296,15 +352,15 @@ require_once __DIR__ . '/includes/header.php';
                                 <?php if ((int)$c['error_count']): ?><span class="status-pill pill-bad"><?= (int)$c['error_count'] ?> error(s)</span><?php endif; ?>
                                 <?php if ($c['handed_off_message_id']): ?><span class="status-pill pill-info">Hand-off</span><?php endif; ?>
                             </td>
-                            <td class="muted" style="white-space:nowrap;"><?= $c['last_message_at'] ? date('M d, Y h:i A', strtotime($c['last_message_at'])) : '' ?></td>
+                            <td class="muted cell-line"><?php if ($c['last_message_at']): ?><?= date('M d, Y', strtotime($c['last_message_at'])) ?><span class="cell-sub"><?= date('h:i A', strtotime($c['last_message_at'])) ?></span><?php endif; ?></td>
                             <td>
                                 <div class="row-actions">
-                                    <a href="smis.php?view=<?= (int)$c['id'] ?>&amp;page=<?= (int)$page ?>#conversation" class="btn btn-secondary btn-sm"><i class="fa-solid fa-eye"></i> View</a>
+                                    <a href="smis.php?view=<?= (int)$c['id'] ?>&amp;page=<?= (int)$page ?>#conversation" class="btn btn-secondary btn-sm" data-row-primary><i class="fa-solid fa-eye"></i> View</a>
                                     <form method="POST" data-confirm="Delete this conversation? This cannot be undone.">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= (int)$c['id'] ?>">
-                                        <button type="submit" class="btn btn-danger btn-sm" aria-label="Delete conversation <?= (int)$c['id'] ?>"><i class="fa-solid fa-trash"></i></button>
+                                        <button type="submit" class="btn btn-danger btn-sm" aria-label="Delete conversation <?= (int)$c['id'] ?>"><i class="fa-solid fa-trash"></i> Delete</button>
                                     </form>
                                 </div>
                             </td>

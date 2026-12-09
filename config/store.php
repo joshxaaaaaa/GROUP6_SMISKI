@@ -220,7 +220,7 @@ function discountStatusSql($alias = 'd') {
 }
 
 function discountStatusLabel($status) {
-    $labels = ['active' => 'Active', 'scheduled' => 'Scheduled', 'expired' => 'Expired', 'inactive' => 'Inactive', 'used_up' => 'Usage Limit Reached'];
+    $labels = ['active' => 'Active', 'scheduled' => 'Scheduled', 'expired' => 'Expired', 'inactive' => 'Inactive', 'used_up' => 'Limit reached'];
     return $labels[$status] ?? ucfirst((string)$status);
 }
 
@@ -402,7 +402,7 @@ function getProductReviewRatingCounts($productId) {
     return $counts;
 }
 
-function getApprovedReviews($productId, $limit = 10, $offset = 0, $rating = null) {
+function getApprovedReviews($productId, $limit = 10, $offset = 0, $rating = null, $sort = 'newest') {
     ensureStoreSchema();
     try {
         $where = "WHERE r.product_id = ? AND r.status = 'approved' AND r.deleted_at IS NULL";
@@ -413,6 +413,10 @@ function getApprovedReviews($productId, $limit = 10, $offset = 0, $rating = null
         }
         $limit = max(1, min(100, (int)$limit));
         $offset = max(0, (int)$offset);
+        $orderBy = [
+            'highest' => 'r.rating DESC, r.created_at DESC, r.id DESC',
+            'lowest' => 'r.rating ASC, r.created_at DESC, r.id DESC',
+        ][$sort] ?? 'r.created_at DESC, r.id DESC';
         $sql = "SELECT r.id, r.product_id, r.customer_id, r.rating, r.review_title, r.review_text, r.created_at, u.full_name,
                     EXISTS (
                         SELECT 1
@@ -425,7 +429,7 @@ function getApprovedReviews($productId, $limit = 10, $offset = 0, $rating = null
                 FROM product_reviews r
                 INNER JOIN users u ON u.id = r.customer_id
                 $where
-                ORDER BY r.created_at DESC, r.id DESC
+                ORDER BY $orderBy
                 LIMIT $limit OFFSET $offset";
         $stmt = getDB()->prepare($sql);
         $stmt->execute($params);
@@ -726,7 +730,7 @@ function countSavedProducts($userId) {
 function getSavedProducts($userId) {
     ensureSavedProductsTable();
     $stmt = getDB()->prepare("
-        SELECT p.id, p.name, p.price, p.stock_quantity, p.availability_override, p.image, p.status, c.name AS category_name, sp.created_at AS saved_at,
+        SELECT p.id, p.name, p.price, p.stock_quantity, p.availability_override, p.image, p.status, c.name AS category_name, sp.id AS saved_id, sp.created_at AS saved_at,
                (SELECT SUM(single.price)
                 FROM products single
                 INNER JOIN categories single_category ON single.category_id = single_category.id
@@ -799,11 +803,14 @@ function smisProductCardTitle(array $product, string $seriesName, bool $isBundle
 
 function renderProductAvailabilityTag(array $product): string {
     $state = smisProductAvailabilityState($product);
+    if ($state === 'in_stock') {
+        return '';
+    }
+
     $stock = max(0, (int)($product['stock_quantity'] ?? 0));
     $labels = [
-        'in_stock' => ['In stock', 'In stock'],
-        'low_stock' => ['Only ' . $stock . ' left', 'Low stock'],
-        'out_of_stock' => ['Out of stock', 'Sold out'],
+        'low_stock' => ['Only ' . $stock . ' left', 'Only ' . $stock . ' left'],
+        'out_of_stock' => ['Sold out', 'Sold out'],
         'pre_order' => ['Pre-order', 'Pre-order'],
         'restocking' => ['Restocking', 'Restock'],
     ];
@@ -814,7 +821,7 @@ function renderProductAvailabilityTag(array $product): string {
     ];
     $label = $labels[$state];
     $escapedLabel = htmlspecialchars($label[0], ENT_QUOTES, 'UTF-8');
-    $icon = in_array($state, ['in_stock', 'out_of_stock'], true)
+    $icon = $state === 'out_of_stock'
         ? '<span class="pc-stock-dot" aria-hidden="true"></span>'
         : '<svg class="pc-stock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $icons[$state] . '</svg>';
 
@@ -859,4 +866,137 @@ function renderSaveButton(array $product, $variant = 'icon') {
             . '</button>';
     }
     return $html . '</form>';
+}
+
+function findReviewableOrderId($customerId, $productId) {
+    ensureStoreSchema();
+    try {
+        $existing = getDB()->prepare("SELECT 1 FROM product_reviews WHERE customer_id = ? AND product_id = ? LIMIT 1");
+        $existing->execute([(int)$customerId, (int)$productId]);
+        if ($existing->fetchColumn()) {
+            return 0;
+        }
+        $stmt = getDB()->prepare("
+            SELECT o.id
+            FROM orders o
+            INNER JOIN order_items oi ON oi.order_id = o.id
+            WHERE o.customer_id = ? AND o.status = 'delivered' AND oi.product_id = ?
+            ORDER BY o.id DESC
+            LIMIT 1
+        ");
+        $stmt->execute([(int)$customerId, (int)$productId]);
+        return (int)$stmt->fetchColumn();
+    } catch (Exception $e) {
+        logAppError('Finding reviewable order failed', $e);
+        return 0;
+    }
+}
+
+function renderReviewStars($rating, $extraClass = '') {
+    $rating = max(0, min(5, (float)$rating));
+    $text = (abs($rating - round($rating)) < 0.05) ? (string)(int)round($rating) : number_format($rating, 1);
+    $html = '<span class="rv-stars' . ($extraClass !== '' ? ' ' . htmlspecialchars($extraClass, ENT_QUOTES, 'UTF-8') : '') . '" role="img" aria-label="' . $text . ' out of 5 stars">';
+    for ($i = 1; $i <= 5; $i++) {
+        if ($rating >= $i) {
+            $html .= '<i class="fa-solid fa-star" aria-hidden="true"></i>';
+        } elseif ($rating >= $i - 0.5) {
+            $html .= '<i class="fa-solid fa-star-half-stroke" aria-hidden="true"></i>';
+        } else {
+            $html .= '<i class="fa-regular fa-star" aria-hidden="true"></i>';
+        }
+    }
+    return $html . '</span>';
+}
+
+const SUPPORT_RESPONSE_TIME = '1 to 2 business days';
+const SUPPORT_FOLLOWUP_MAX_LENGTH = 2000;
+
+function ensureSupportTables() {
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    try {
+        $db = getDB();
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS support_followups (
+                id INT PRIMARY KEY AUTO_INCREMENT,
+                ticket_id INT NOT NULL,
+                user_id INT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_followup_ticket (ticket_id),
+                INDEX idx_followup_user_created (user_id, created_at),
+                FOREIGN KEY (ticket_id) REFERENCES contact_messages(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+        $columnStmt = $db->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'contact_messages' AND COLUMN_NAME = 'closed_at'");
+        if ((int)$columnStmt->fetchColumn() === 0) {
+            $db->exec("ALTER TABLE contact_messages ADD COLUMN closed_at DATETIME NULL AFTER replied_at");
+        }
+        $ready = true;
+    } catch (Exception $e) {
+        logAppError('Creating support tables failed', $e);
+    }
+}
+
+function supportTicketStatus(array $ticket) {
+    if (!empty($ticket['closed_at'])) {
+        return 'closed';
+    }
+    return !empty($ticket['admin_reply']) ? 'answered' : 'pending';
+}
+
+function getSupportFollowups(array $ticketIds) {
+    ensureSupportTables();
+    $ticketIds = array_values(array_unique(array_filter(array_map('intval', $ticketIds), function ($id) {
+        return $id > 0;
+    })));
+    if (!$ticketIds) {
+        return [];
+    }
+    $grouped = [];
+    try {
+        $placeholders = implode(',', array_fill(0, count($ticketIds), '?'));
+        $stmt = getDB()->prepare("SELECT id, ticket_id, message, created_at FROM support_followups WHERE ticket_id IN ($placeholders) ORDER BY created_at ASC, id ASC");
+        $stmt->execute($ticketIds);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $grouped[(int)$row['ticket_id']][] = $row;
+        }
+    } catch (Exception $e) {
+        logAppError('Loading support follow-ups failed', $e);
+    }
+    return $grouped;
+}
+
+function addSupportFollowup($ticketId, $userId, $message) {
+    ensureSupportTables();
+    $message = trim((string)$message);
+    $length = mb_strlen($message, 'UTF-8');
+    if ($length < 2) {
+        return ['ok' => false, 'error' => 'Please write at least 2 characters in your follow-up.'];
+    }
+    if ($length > SUPPORT_FOLLOWUP_MAX_LENGTH) {
+        return ['ok' => false, 'error' => 'Please keep your follow-up to ' . SUPPORT_FOLLOWUP_MAX_LENGTH . ' characters or fewer.'];
+    }
+    try {
+        $db = getDB();
+        $stmt = $db->prepare("SELECT id FROM contact_messages WHERE id = ? AND user_id = ? AND admin_reply IS NULL AND closed_at IS NULL");
+        $stmt->execute([(int)$ticketId, (int)$userId]);
+        if (!$stmt->fetchColumn()) {
+            return ['ok' => false, 'error' => 'Follow-ups can only be added to tickets that are still waiting for a reply.'];
+        }
+        $recent = $db->prepare("SELECT COUNT(*) FROM support_followups WHERE user_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)");
+        $recent->execute([(int)$userId]);
+        if ((int)$recent->fetchColumn() >= 5) {
+            return ['ok' => false, 'error' => MSG_RATE_LIMITED];
+        }
+        $db->prepare("INSERT INTO support_followups (ticket_id, user_id, message) VALUES (?, ?, ?)")->execute([(int)$ticketId, (int)$userId, $message]);
+        $db->prepare("UPDATE contact_messages SET is_read = 0 WHERE id = ?")->execute([(int)$ticketId]);
+        return ['ok' => true, 'error' => ''];
+    } catch (Exception $e) {
+        logAppError('Saving support follow-up failed', $e);
+        return ['ok' => false, 'error' => "We couldn't send your follow-up right now. Please try again later."];
+    }
 }

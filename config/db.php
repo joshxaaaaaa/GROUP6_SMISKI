@@ -98,6 +98,14 @@ function ensureOrderItemStockDeductedQuantityColumn(PDO $db): void {
     }
 }
 
+function ensureOrderCustomerReceivedAtColumn(PDO $db): void {
+    $column = $db->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'customer_received_at'");
+    $column->execute();
+    if ((int)$column->fetchColumn() === 0) {
+        $db->exec("ALTER TABLE orders ADD COLUMN customer_received_at TIMESTAMP NULL DEFAULT NULL");
+    }
+}
+
 function getDB() {
     static $pdo = null;
     if ($pdo === null) {
@@ -135,6 +143,12 @@ function getDB() {
             ensureOrderItemStockDeductedQuantityColumn($pdo);
         } catch (PDOException $e) {
             logAppError('Order inventory schema migration failed', $e);
+            throw $e;
+        }
+        try {
+            ensureOrderCustomerReceivedAtColumn($pdo);
+        } catch (PDOException $e) {
+            logAppError('Order receipt schema migration failed', $e);
             throw $e;
         }
         seedMissingProductImages($pdo);

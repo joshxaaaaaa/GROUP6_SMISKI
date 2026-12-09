@@ -131,128 +131,119 @@ require_once __DIR__ . '/includes/header.php';
 <div class="a-grid cols-2 wide-left" style="margin-bottom:1.25rem;">
     <div class="a-card">
         <h3 class="a-title"><i class="fa-solid fa-chart-area"></i> Sales trend (last 30 days)</h3>
-        <div class="chart-box"><canvas id="salesChart"></canvas></div>
+        <?php if (count($dailySales) < 2): ?>
+            <div class="chart-empty"><span class="empty-ico"><i class="fa-solid fa-chart-line" aria-hidden="true"></i></span><span class="empty-text">Not enough data yet</span><span class="empty-sub">The trend appears once there are sales on at least two days.</span></div>
+        <?php else: ?>
+            <div class="chart-legend"><span class="legend-swatch" style="background:#3F9B2B;"></span> Daily sales (&#8369;)</div>
+            <div class="chart-box"><canvas id="salesChart"></canvas></div>
+        <?php endif; ?>
     </div>
     <div class="a-card">
         <h3 class="a-title"><i class="fa-solid fa-circle-check"></i> Order status breakdown</h3>
+        <?php if ((int)$totalOrders === 0): ?>
+            <div class="chart-empty"><span class="empty-ico"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i></span><span class="empty-text">Not enough data yet</span><span class="empty-sub">Order statuses appear after the first order.</span></div>
+        <?php else: ?>
         <div class="chart-box sm"><canvas id="statusChart"></canvas></div>
+        <?php endif; ?>
         <div class="legend-row">
-            <span class="status-pill st-pending">Pending: <?= $pendingOrders ?></span>
-            <span class="status-pill st-processing">Processing: <?= $processingOrders ?></span>
-            <span class="status-pill st-shipped">Shipped: <?= $shippedOrders ?></span>
-            <span class="status-pill st-delivered">Delivered: <?= $deliveredOrders ?></span>
-            <span class="status-pill st-cancelled">Cancelled: <?= $cancelledOrders ?></span>
+            <span class="status-pill st-pending"><span class="legend-swatch" style="background:#F2C94C;"></span>Pending: <?= $pendingOrders ?></span>
+            <span class="status-pill st-processing"><span class="legend-swatch" style="background:#6EB4E6;"></span>Processing: <?= $processingOrders ?></span>
+            <span class="status-pill st-shipped"><span class="legend-swatch" style="background:#A78BFA;"></span>Shipped: <?= $shippedOrders ?></span>
+            <span class="status-pill st-delivered"><span class="legend-swatch" style="background:#7ED957;"></span>Delivered: <?= $deliveredOrders ?></span>
+            <span class="status-pill st-cancelled"><span class="legend-swatch" style="background:#F28B82;"></span>Cancelled: <?= $cancelledOrders ?></span>
         </div>
     </div>
 </div>
 
-<div class="a-grid cols-2" style="margin-bottom:1.25rem;">
-    <div class="a-card">
-        <h3 class="a-title"><i class="fa-solid fa-trophy"></i> Top selling products</h3>
-        <?php if (empty($topProducts)): ?>
-            <p class="faint">No sales data available yet.</p>
-        <?php else: ?>
-            <div>
-                <?php $maxSales = $topProducts[0]['total_sales'] ?? 1; ?>
-                <?php foreach ($topProducts as $i => $tp): ?>
-                    <div class="rank-row">
-                        <div class="rank-top">
-                            <span>
-                                <span class="rank-n"><?= $i + 1 ?></span>
-                                <?= htmlspecialchars($tp['product_name']) ?>
-                            </span>
-                            <b>₱<?= number_format($tp['total_sales'], 2) ?></b>
-                        </div>
-                        <div class="bar-track">
-                            <div class="bar-fill" style="width: <?= round(($tp['total_sales'] / $maxSales) * 100) ?>%;"></div>
-                        </div>
-                        <div class="faint" style="font-size:.78rem; margin-top:.25rem;"><?= $tp['total_qty'] ?> units sold</div>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-        <?php endif; ?>
-    </div>
-
-    <div class="a-card">
-        <h3 class="a-title"><i class="fa-solid fa-tags"></i> Sales by category</h3>
-        <?php if (empty($salesByCategory)): ?>
-            <p class="faint">No category data available yet.</p>
-        <?php else: ?>
-            <div class="chart-box sm"><canvas id="categoryChart"></canvas></div>
-            <div>
-                <?php foreach ($salesByCategory as $i => $sc): ?>
-                    <div class="list-row">
-                        <span>
-                            <span class="dot" style="background: <?= $catColors[$i % 8] ?>;"></span>
-                            <span class="cell-strong"><?= htmlspecialchars($sc['category_name']) ?></span>
-                        </span>
-                        <span><b>₱<?= number_format($sc['total_sales'], 2) ?></b> <span class="faint">(<?= $sc['total_qty'] ?> pcs)</span></span>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-        <?php endif; ?>
-    </div>
-</div>
-
-<div class="a-grid cols-2" style="margin-bottom:1.25rem;">
-    <div class="a-card">
-        <h3 class="a-title"><i class="fa-solid fa-credit-card"></i> Payment methods</h3>
-        <?php if (empty($paymentMethods)): ?>
-            <p class="faint">No payment data available yet.</p>
-        <?php else: ?>
-            <div>
-                <?php foreach ($paymentMethods as $pm): ?>
-                    <div class="list-row">
-                        <div>
-                            <div class="cell-strong"><?= htmlspecialchars($pm['payment_method']) ?></div>
-                            <div class="faint" style="font-size:.8rem;"><?= $pm['cnt'] ?> transactions</div>
-                        </div>
-                        <b>₱<?= number_format($pm['total'], 2) ?></b>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-            <div class="mini-stats" style="margin-top:1rem;">
-                <div class="mini-stat" style="background: var(--ok-bg); border-color: transparent;">
-                    <span>Collected (paid)</span>
-                    <b style="color: var(--ok-fg); font-size:1.2rem;">₱<?= number_format($paidRevenue, 2) ?></b>
-                </div>
-                <div class="mini-stat" style="background: var(--warn-bg); border-color: transparent;">
-                    <span>Pending collection</span>
-                    <b style="color: var(--warn-fg); font-size:1.2rem;">₱<?= number_format($unpaidRevenue, 2) ?></b>
-                </div>
-            </div>
-        <?php endif; ?>
-    </div>
-
-    <div class="a-card">
-        <h3 class="a-title"><i class="fa-solid fa-users"></i> Top customers</h3>
-        <?php if (empty($topCustomers)): ?>
-            <p class="faint">No customer data available yet.</p>
-        <?php else: ?>
-            <div>
-                <?php foreach ($topCustomers as $i => $tc): ?>
-                    <div class="list-row">
-                        <div style="display:flex; align-items:center; gap:.7rem;">
-                            <span class="rank-n" style="margin:0;"><?= $i + 1 ?></span>
-                            <div>
-                                <div class="cell-strong"><?= htmlspecialchars($tc['customer_name']) ?></div>
-                                <div class="faint" style="font-size:.8rem;"><?= $tc['order_count'] ?> orders</div>
+<div class="rpt-columns">
+    <div class="rpt-col">
+        <div class="a-card">
+            <h3 class="a-title"><i class="fa-solid fa-trophy"></i> Top selling products</h3>
+            <?php if (empty($topProducts)): ?>
+                <div class="chart-empty"><span class="empty-text">Not enough data yet</span></div>
+            <?php else: ?>
+                <div>
+                    <?php $maxSales = $topProducts[0]['total_sales'] ?? 1; ?>
+                    <?php foreach ($topProducts as $i => $tp): ?>
+                        <div class="rank-row">
+                            <div class="rank-top">
+                                <span>
+                                    <span class="rank-n"><?= $i + 1 ?></span>
+                                    <?= htmlspecialchars($tp['product_name']) ?>
+                                </span>
+                                <b>₱<?= number_format($tp['total_sales'], 2) ?></b>
                             </div>
+                            <div class="bar-track">
+                                <div class="bar-fill" style="width: <?= round(($tp['total_sales'] / $maxSales) * 100) ?>%;"></div>
+                            </div>
+                            <div class="faint" style="font-size:.78rem; margin-top:.25rem;"><?= $tp['total_qty'] ?> units sold</div>
                         </div>
-                        <b>₱<?= number_format($tc['total_spent'], 2) ?></b>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+
+    </div>
+    <div class="rpt-col">
+        <div class="a-card">
+            <h3 class="a-title"><i class="fa-solid fa-credit-card"></i> Payment methods</h3>
+            <?php if (empty($paymentMethods)): ?>
+                <div class="chart-empty"><span class="empty-text">Not enough data yet</span></div>
+            <?php else: ?>
+                <div>
+                    <?php foreach ($paymentMethods as $pm): ?>
+                        <div class="list-row">
+                            <div>
+                                <div class="cell-strong"><?= htmlspecialchars($pm['payment_method']) ?></div>
+                                <div class="faint" style="font-size:.8rem;"><?= $pm['cnt'] ?> transactions</div>
+                            </div>
+                            <b>₱<?= number_format($pm['total'], 2) ?></b>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <div class="mini-stats" style="margin-top:1rem;">
+                    <div class="mini-stat" style="background: var(--ok-bg); border-color: transparent;">
+                        <span>Collected (paid)</span>
+                        <b style="color: var(--ok-fg); font-size:1.2rem;">₱<?= number_format($paidRevenue, 2) ?></b>
                     </div>
-                <?php endforeach; ?>
-            </div>
-        <?php endif; ?>
+                    <div class="mini-stat" style="background: var(--warn-bg); border-color: transparent;">
+                        <span>Pending collection</span>
+                        <b style="color: var(--warn-fg); font-size:1.2rem;">₱<?= number_format($unpaidRevenue, 2) ?></b>
+                    </div>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="a-card">
+            <h3 class="a-title"><i class="fa-solid fa-users"></i> Top customers</h3>
+            <?php if (empty($topCustomers)): ?>
+                <div class="chart-empty"><span class="empty-text">Not enough data yet</span></div>
+            <?php else: ?>
+                <div>
+                    <?php foreach ($topCustomers as $i => $tc): ?>
+                        <div class="list-row">
+                            <div style="display:flex; align-items:center; gap:.7rem;">
+                                <span class="rank-n" style="margin:0;"><?= $i + 1 ?></span>
+                                <div>
+                                    <div class="cell-strong"><?= htmlspecialchars($tc['customer_name']) ?></div>
+                                    <div class="faint" style="font-size:.8rem;"><?= $tc['order_count'] ?> orders</div>
+                                </div>
+                            </div>
+                            <b>₱<?= number_format($tc['total_spent'], 2) ?></b>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
     </div>
 </div>
 
-<div class="a-grid cols-2" style="margin-bottom:1.25rem;">
+<div class="a-grid cols-2 rpt-bottom" style="margin-bottom:1.25rem;">
     <div class="a-card flush">
         <div style="padding: 1.1rem 1.35rem .4rem;">
             <h3 class="a-title" style="margin:0;"><i class="fa-solid fa-clock-rotate-left"></i> Recent orders</h3>
         </div>
-        <div class="a-table-wrap" style="max-height:none;">
+        <div class="a-table-wrap rpt-no-scroll">
             <table class="a-table custom-table">
                 <thead>
                     <tr>
@@ -263,6 +254,9 @@ require_once __DIR__ . '/includes/header.php';
                     </tr>
                 </thead>
                 <tbody>
+                    <?php if (empty($recentOrders)): ?>
+                        <tr><td colspan="4" class="empty-row">Not enough data yet</td></tr>
+                    <?php endif; ?>
                     <?php foreach ($recentOrders as $ro): ?>
                         <tr>
                             <td class="mono"><?= htmlspecialchars($ro['order_number']) ?></td>
@@ -307,23 +301,11 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<div class="a-card">
-    <h3 class="a-title"><i class="fa-solid fa-clipboard-list"></i> Quick summary</h3>
-    <div class="mini-stats">
-        <div class="mini-stat"><b><?= $totalOrders ?></b><span>Total orders</span></div>
-        <div class="mini-stat"><b><?= $deliveredOrders ?></b><span>Delivered</span></div>
-        <div class="mini-stat"><b><?= $cancelledOrders ?></b><span>Cancelled</span></div>
-        <div class="mini-stat"><b><?= $totalCustomers ?></b><span>Customers</span></div>
-        <div class="mini-stat"><b><?= $totalProducts ?></b><span>Active products</span></div>
-        <div class="mini-stat"><b><?= $lowStockCount ?></b><span>Low stock items</span></div>
-    </div>
-</div>
-
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
     const dailySalesData = <?= json_encode($dailySales) ?>;
-    const salesCtx = document.getElementById('salesChart').getContext('2d');
-    new Chart(salesCtx, {
+    const salesCanvas = document.getElementById('salesChart');
+    if (salesCanvas) new Chart(salesCanvas.getContext('2d'), {
         type: 'line',
         data: {
             labels: dailySalesData.map(item => item.sale_date),
@@ -361,8 +343,8 @@ require_once __DIR__ . '/includes/header.php';
         }
     });
 
-    const statusCtx = document.getElementById('statusChart').getContext('2d');
-    new Chart(statusCtx, {
+    const statusCanvas = document.getElementById('statusChart');
+    if (statusCanvas) new Chart(statusCanvas.getContext('2d'), {
         type: 'doughnut',
         data: {
             labels: ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'],
@@ -387,31 +369,6 @@ require_once __DIR__ . '/includes/header.php';
             cutout: '70%'
         }
     });
-
-    const categoryData = <?= json_encode($salesByCategory) ?>;
-    const catColors = <?= json_encode($catColors) ?>;
-    if (categoryData.length > 0) {
-        const catCtx = document.getElementById('categoryChart').getContext('2d');
-        new Chart(catCtx, {
-            type: 'doughnut',
-            data: {
-                labels: categoryData.map(item => item.category_name),
-                datasets: [{
-                    data: categoryData.map(item => item.total_sales),
-                    backgroundColor: catColors,
-                    borderWidth: 0
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false }
-                },
-                cutout: '65%'
-            }
-        });
-    }
 </script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>

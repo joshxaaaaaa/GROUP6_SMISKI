@@ -34,10 +34,28 @@ $stmt = $db->prepare("
 ");
 $stmt->execute([$customerId]);
 $consents = $stmt->fetchAll();
+$consentQ = isset($_GET['q']) && is_string($_GET['q']) ? trim(preg_replace('/[\x00-\x1F\x7F]/u', '', $_GET['q'])) : '';
+if (mb_strlen($consentQ, 'UTF-8') > 100) {
+    $consentQ = mb_substr($consentQ, 0, 100, 'UTF-8');
+}
+if ($consentQ !== '') {
+    $consents = array_values(array_filter($consents, function ($consent) use ($consentQ) {
+        $searchable = implode(' ', [
+            $consent['terms_version'] ?? '',
+            $consent['privacy_version'] ?? '',
+            $consent['accepted_at'] ?? '',
+            $consent['consent_method'] ?? '',
+            $consent['terms_document_hash'] ?? '',
+            $consent['privacy_document_hash'] ?? '',
+        ]);
+        return mb_stripos($searchable, $consentQ, 0, 'UTF-8') !== false;
+    }));
+}
 $displayTimezone = new DateTimeZone('Asia/Manila');
 $utcTimezone = new DateTimeZone('UTC');
 
 require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/filter-bar.php';
 ?>
 <div class="a-head">
     <div>
@@ -47,7 +65,15 @@ require_once __DIR__ . '/includes/header.php';
     <a class="btn btn-secondary" href="customers.php"><i class="fa-solid fa-arrow-left"></i> Back to customers</a>
 </div>
 
+<form method="get" action="customer_consents.php" class="filter-bar" role="search" aria-label="Search consent history">
+    <input type="hidden" name="id" value="<?= (int)$customer['id'] ?>">
+    <?= adminFilterSearch('consentSearch', 'q', $consentQ, 'Version, method, date or document hash') ?>
+    <?= adminFilterActions('customer_consents.php?id=' . (int)$customer['id'], $consentQ !== '') ?>
+</form>
+
+<div class="admin-filter-results" data-admin-filter-results>
 <div class="a-card flush">
+    <div class="a-card-bar" data-admin-result-count><?= count($consents) ?> consent record<?= count($consents) === 1 ? '' : 's' ?> found</div>
     <div class="a-table-wrap">
         <table class="a-table">
             <thead>
@@ -61,7 +87,7 @@ require_once __DIR__ . '/includes/header.php';
             </thead>
             <tbody>
                 <?php if (!$consents): ?>
-                    <tr><td colspan="5" class="empty-row">No consent history is available for this customer.</td></tr>
+                    <tr><td colspan="5" class="empty-row"><?= $consentQ !== '' ? 'No consent records match your search.' : 'No consent history is available for this customer.' ?></td></tr>
                 <?php else: ?>
                     <?php foreach ($consents as $consent): ?>
                         <?php
@@ -83,5 +109,6 @@ require_once __DIR__ . '/includes/header.php';
             </tbody>
         </table>
     </div>
+</div>
 </div>
 <?php require_once __DIR__ . '/includes/footer.php'; ?>

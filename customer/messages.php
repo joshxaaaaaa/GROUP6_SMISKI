@@ -13,9 +13,12 @@ $userId = $isLoggedIn ? (int)$_SESSION['user_id'] : 0;
 $messageSuccess = $_SESSION['support_flash_success'] ?? '';
 $messageError = $_SESSION['support_flash_error'] ?? '';
 unset($_SESSION['support_flash_success'], $_SESSION['support_flash_error']);
+$contactFormState = takeFormState('contact');
+$contactReturnTo = 'messages.php';
 $formSubject = '';
 $formMessage = '';
 $reopenForm = false;
+$openTicketId = isset($_GET['open']) && is_string($_GET['open']) && ctype_digit($_GET['open']) ? (int)$_GET['open'] : 0;
 
 $msgErrors = [];
 $msgOld = [];
@@ -47,8 +50,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         exit;
     } else {
         try {
-            saveSupportMessage($values, $userId);
-            $_SESSION['support_flash_success'] = 'Your message has been sent successfully.';
+            $newTicketId = saveSupportMessage($values, $userId);
+            $_SESSION['support_flash_success'] = 'Message sent. Ticket #' . $newTicketId . ' was created.';
             header("Location: messages.php", true, 303);
             exit;
         } catch (Exception $e) {
@@ -58,6 +61,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             http_response_code(500);
         }
     }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'send_followup') {
+    if (!$isLoggedIn) {
+        abortRequest(401, 'Please log in to send a follow-up.', 'login.php');
+    }
+    $rawTicketId = $_POST['ticket_id'] ?? '';
+    $followupTicketId = is_string($rawTicketId) && ctype_digit($rawTicketId) ? (int)$rawTicketId : 0;
+    $followupText = is_string($_POST['followup'] ?? null) ? $_POST['followup'] : '';
+    $followupResult = $followupTicketId > 0
+        ? addSupportFollowup($followupTicketId, $userId, $followupText)
+        : ['ok' => false, 'error' => 'That ticket could not be found.'];
+    if ($followupResult['ok']) {
+        $_SESSION['support_flash_success'] = 'Follow-up sent. Ticket #' . $followupTicketId . ' is still waiting for a reply.';
+    } else {
+        $_SESSION['support_flash_error'] = $followupResult['error'];
+    }
+    header('Location: messages.php?open=' . $followupTicketId, true, 303);
+    exit;
 }
 
 $supportFormToken = $isLoggedIn ? generateFormToken('support_message') : '';
@@ -73,172 +95,208 @@ if ($isLoggedIn && !empty($userEmail)) {
     }
 }
 
+$followupsByTicket = $myMessages ? getSupportFollowups(array_column($myMessages, 'id')) : [];
+$ticketCounts = ['all' => count($myMessages), 'pending' => 0, 'answered' => 0, 'closed' => 0];
+foreach ($myMessages as $countedTicket) {
+    $ticketCounts[supportTicketStatus($countedTicket)]++;
+}
+$statusMeta = [
+    'pending' => ['Pending', 'fa-clock'],
+    'answered' => ['Answered', 'fa-circle-check'],
+    'closed' => ['Closed', 'fa-lock'],
+];
+
 if (file_exists('includes/header.php')) {
     include 'includes/header.php';
 }
 ?>
-<div class="container narrow">
+<div class="container sp">
 
-    <div class="page-head">
-        <div>
+    <div class="sp-head">
+        <div class="sp-head-text">
             <h1>Support &amp; messages</h1>
-            <p>Your past inquiries and the replies from our support team.</p>
+            <p>Your past inquiries and the replies from our support team</p>
         </div>
-        <?php if ($isLoggedIn): ?>
-            <button type="button" onclick="openContactPane()" class="btn btn-primary btn-lg">
-                <i class="fa-solid fa-paper-plane"></i> New message
-            </button>
-        <?php else: ?>
-            <a href="login.php" class="btn btn-primary btn-lg">
-                <i class="fa-solid fa-right-to-bracket"></i> Log in to send a message
-            </a>
-            <a href="index.php?contact=1" class="btn btn-secondary btn-lg">
-                <i class="fa-solid fa-envelope"></i> Contact Us as a guest
-            </a>
+        <?php if (!$isLoggedIn): ?>
+            <div class="sp-head-actions">
+                <a href="login.php" class="sp-btn sp-btn-primary">
+                    <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Log in to send a message
+                </a>
+                <a href="index.php?contact=1" class="sp-btn sp-btn-secondary">
+                    <i class="fa-solid fa-envelope" aria-hidden="true"></i> Contact Us as a guest
+                </a>
+            </div>
         <?php endif; ?>
     </div>
 
     <?php if ($messageSuccess): ?>
-        <div class="alert alert-success" role="status">
-            <i class="fa-solid fa-circle-check"></i>
+        <div class="sp-confirm" role="status" id="spConfirm">
+            <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
             <span><?= htmlspecialchars($messageSuccess) ?></span>
+            <button type="button" class="sp-confirm-close" id="spConfirmClose" aria-label="Dismiss message"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
     <?php endif; ?>
 
     <?php if ($messageError): ?>
-        <div class="alert alert-danger" role="alert">
-            <i class="fa-solid fa-circle-exclamation"></i>
+        <div class="sp-error" role="alert">
+            <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
             <span><?= htmlspecialchars($messageError) ?></span>
         </div>
     <?php endif; ?>
 
     <?php if (!$isLoggedIn): ?>
-        <div class="card empty-state">
-            <div class="es-icon"><i class="fa-solid fa-lock"></i></div>
+        <div class="card empty-state sp-empty-state">
+            <div class="es-icon"><i class="fa-regular fa-comments" aria-hidden="true"></i></div>
             <h3>Log in to see your messages</h3>
             <p>Your support conversations are tied to your account.</p>
-            <a href="login.php" class="btn btn-primary btn-lg">Log in</a>
+            <a href="login.php" class="btn btn-primary"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Log in</a>
         </div>
     <?php elseif (empty($myMessages)): ?>
-        <div class="card empty-state">
-            <div class="es-icon"><i class="fa-solid fa-comments"></i></div>
+        <div class="card empty-state sp-empty-state">
+            <div class="es-icon"><i class="fa-regular fa-comments" aria-hidden="true"></i></div>
             <h3>No messages yet</h3>
             <p>Questions about a series, an order, or a delivery? Send us a note and we'll reply here.</p>
-            <button type="button" onclick="openContactPane()" class="btn btn-primary btn-lg">Send your first message</button>
+            <button type="button" onclick="openContactPane()" class="btn btn-primary"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> New message</button>
         </div>
     <?php else: ?>
-        <div class="stack">
+        <div class="sp-tabs" role="tablist" aria-label="Filter tickets by status">
+            <?php foreach (['all' => 'All', 'pending' => 'Pending', 'answered' => 'Answered', 'closed' => 'Closed'] as $tabKey => $tabLabel): ?>
+                <button type="button" class="sp-tab" role="tab" id="spTab-<?= $tabKey ?>" data-filter="<?= $tabKey ?>" aria-selected="<?= $tabKey === 'all' ? 'true' : 'false' ?>" aria-controls="spList" tabindex="<?= $tabKey === 'all' ? '0' : '-1' ?>">
+                    <?= $tabLabel ?> <span class="sp-count"><?= (int)$ticketCounts[$tabKey] ?></span>
+                </button>
+            <?php endforeach; ?>
+        </div>
+
+        <div class="sp-list" id="spList" role="tabpanel" aria-labelledby="spTab-all">
             <?php foreach ($myMessages as $m): ?>
                 <?php
-                    $hasReply = !empty($m['admin_reply'] ?? null);
-                    $rawReplyTime = $m['replied_at'] ?? ($m['updated_at'] ?? $m['created_at']);
-                    $replyTime = date('M d, Y - h:i A', strtotime($rawReplyTime));
+                    $ticketId = (int)$m['id'];
+                    $ticketStatus = supportTicketStatus($m);
+                    $hasReply = !empty($m['admin_reply']);
+                    $followups = $followupsByTicket[$ticketId] ?? [];
+                    $thread = [['who' => 'me', 'text' => $m['message'], 'time' => $m['created_at']]];
+                    foreach ($followups as $followup) {
+                        $thread[] = ['who' => 'me', 'text' => $followup['message'], 'time' => $followup['created_at']];
+                    }
+                    if ($hasReply) {
+                        $thread[] = ['who' => 'staff', 'text' => $m['admin_reply'], 'time' => $m['replied_at'] ?? ($m['created_at'])];
+                    }
+                    $latest = end($thread);
+                    $preview = trim(preg_replace('/\s+/', ' ', (string)$latest['text']));
+                    if (mb_strlen($preview, 'UTF-8') > 140) {
+                        $preview = mb_substr($preview, 0, 140, 'UTF-8') . '...';
+                    }
+                    $isOpen = $openTicketId === $ticketId;
                 ?>
-                <article class="card thread">
-                    <div class="thread-head">
-                        <div>
-                            <h3><?= htmlspecialchars($m['subject']) ?></h3>
-                            <small>Ticket #<?= $m['id'] ?> &bull; <?= date('M d, Y h:i A', strtotime($m['created_at'])) ?></small>
-                        </div>
-                        <?php if ($hasReply): ?>
-                            <span class="status-pill st-delivered"><i class="fa-solid fa-circle-check"></i> Replied</span>
-                        <?php else: ?>
-                            <span class="status-pill st-pending"><i class="fa-solid fa-clock"></i> Pending</span>
-                        <?php endif; ?>
-                    </div>
-
-                    <div class="chat">
-                        <div class="bubble-row me">
-                            <div class="avatar"><i class="fa-solid fa-user"></i></div>
-                            <div>
-                                <div class="bubble"><?= nl2br(htmlspecialchars($m['message'])) ?></div>
-                                <div class="bubble-meta">You &bull; <?= date('M d, h:i A', strtotime($m['created_at'])) ?></div>
-                            </div>
-                        </div>
-
-                        <?php if ($hasReply): ?>
-                            <div class="bubble-row staff">
-                                <div class="avatar"><i class="fa-solid fa-headset"></i></div>
-                                <div>
-                                    <div class="bubble"><?= nl2br(htmlspecialchars($m['admin_reply'])) ?></div>
-                                    <div class="bubble-meta">Smiski Support Team &bull; <?= $replyTime ?></div>
+                <article class="sp-ticket" data-status="<?= $ticketStatus ?>" id="ticket-<?= $ticketId ?>">
+                    <h2 class="sp-ticket-title">
+                        <button type="button" class="sp-ticket-head" aria-expanded="<?= $isOpen ? 'true' : 'false' ?>" aria-controls="spBody-<?= $ticketId ?>">
+                            <span class="sp-ticket-main">
+                                <span class="sp-subject"><?= htmlspecialchars($m['subject']) ?></span>
+                                <span class="sp-meta">Ticket #<?= $ticketId ?> &middot; <?= htmlspecialchars(date('M j, Y', strtotime($m['created_at']))) ?></span>
+                                <span class="sp-preview"><?= htmlspecialchars($preview) ?></span>
+                            </span>
+                            <span class="sp-chip is-<?= $ticketStatus ?>"><i class="fa-solid <?= $statusMeta[$ticketStatus][1] ?>" aria-hidden="true"></i> <?= $statusMeta[$ticketStatus][0] ?></span>
+                            <i class="fa-solid fa-chevron-down sp-chevron" aria-hidden="true"></i>
+                        </button>
+                    </h2>
+                    <div class="sp-ticket-body" id="spBody-<?= $ticketId ?>"<?= $isOpen ? '' : ' hidden' ?>>
+                        <ol class="sp-thread">
+                            <?php foreach ($thread as $entry): ?>
+                                <li class="sp-msg is-<?= $entry['who'] ?>">
+                                    <span class="sp-avatar" aria-hidden="true"><i class="fa-solid <?= $entry['who'] === 'me' ? 'fa-user' : 'fa-headset' ?>"></i></span>
+                                    <div class="sp-msg-body">
+                                        <div class="sp-msg-meta"><strong><?= $entry['who'] === 'me' ? 'You' : 'Smiski Support Team' ?></strong> <span><?= htmlspecialchars(date('M j, Y, g:i A', strtotime($entry['time']))) ?></span></div>
+                                        <div class="sp-bubble"><?= nl2br(htmlspecialchars($entry['text'])) ?></div>
+                                    </div>
+                                </li>
+                            <?php endforeach; ?>
+                        </ol>
+                        <?php if ($ticketStatus === 'pending'): ?>
+                            <p class="sp-waiting"><i class="fa-regular fa-clock" aria-hidden="true"></i> Waiting for a reply &middot; We usually respond within <?= htmlspecialchars(SUPPORT_RESPONSE_TIME) ?></p>
+                            <form method="POST" action="messages.php" class="sp-followup">
+                                <?= csrfField() ?>
+                                <input type="hidden" name="action" value="send_followup">
+                                <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
+                                <div class="sp-followup-field">
+                                    <label for="followup-<?= $ticketId ?>">Add a follow-up</label>
+                                    <textarea id="followup-<?= $ticketId ?>" name="followup" rows="2" required minlength="2" maxlength="<?= (int)SUPPORT_FOLLOWUP_MAX_LENGTH ?>" placeholder="Share more details or ask another question"></textarea>
                                 </div>
-                            </div>
-                        <?php else: ?>
-                            <div class="typing-wait"><i class="fa-regular fa-clock"></i> Waiting for a reply from our support team</div>
+                                <button type="submit" class="sp-btn sp-btn-primary"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
+                            </form>
                         <?php endif; ?>
                     </div>
                 </article>
             <?php endforeach; ?>
+            <p class="sp-filter-empty" id="spFilterEmpty" hidden></p>
         </div>
     <?php endif; ?>
 </div>
 
-<?php if ($isLoggedIn): ?>
-<div id="contactPane" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="contactPaneTitle">
-    <div class="modal-card" style="max-width: 540px;">
-        <button type="button" onclick="closeContactPane()" class="modal-close" aria-label="Close">&times;</button>
-        <h3 id="contactPaneTitle" style="margin-bottom: 1.25rem;">Send a support inquiry</h3>
-        <form method="POST" action="messages.php">
-            <?= csrfField() ?>
-            <input type="hidden" name="action" value="send_message">
-            <input type="hidden" name="form_token" value="<?= htmlspecialchars($supportFormToken) ?>">
-            <div class="field">
-                <label for="msgName">Name</label>
-                <input type="text" id="msgName" name="name" required minlength="2" maxlength="100" value="<?= oldValue($msgOld, 'name', $_SESSION['user_name'] ?? '') ?>" class="input<?= invalidClass($msgErrors, 'name') ?>"<?= invalidAttr($msgErrors, 'name') ?>>
-                <?= fieldError($msgErrors, 'name') ?>
-            </div>
-            <div class="field">
-                <label for="msgEmail">Email</label>
-                <input type="email" id="msgEmail" name="email" required readonly value="<?= htmlspecialchars($userEmail) ?>" class="input">
-            </div>
-            <div class="field">
-                <label for="msgSubject">Subject</label>
-                <input type="text" id="msgSubject" name="subject" required minlength="3" maxlength="200" value="<?= htmlspecialchars($formSubject) ?>" class="input<?= invalidClass($msgErrors, 'subject') ?>"<?= invalidAttr($msgErrors, 'subject') ?>>
-                <?= fieldError($msgErrors, 'subject') ?>
-            </div>
-            <div class="field">
-                <label for="msgBody">Message</label>
-                <textarea id="msgBody" name="message" rows="4" required minlength="10" maxlength="2000" data-counter class="textarea<?= invalidClass($msgErrors, 'message') ?>"<?= invalidAttr($msgErrors, 'message') ?>><?= htmlspecialchars($formMessage) ?></textarea>
-                <?= fieldError($msgErrors, 'message') ?>
-            </div>
-            <div style="display: flex; gap: .65rem; justify-content: flex-end;">
-                <button type="button" onclick="closeContactPane()" class="btn btn-secondary">Cancel</button>
-                <button type="submit" class="btn btn-primary">Submit inquiry</button>
-            </div>
-        </form>
-    </div>
-</div>
-<?php endif; ?>
-
-<footer class="site-footer">
-    <div class="site-footer-inner policy-footer-inner">
-        <nav class="footer-links" aria-label="Legal">
-            <a href="terms.php">Terms of Service</a>
-            <span aria-hidden="true">|</span>
-            <a href="privacy.php">Privacy Policy</a>
-        </nav>
-        <p>&copy; <?= date('Y') ?> Project Smiski. All rights reserved.</p>
-    </div>
-</footer>
-
 <script>
-function openContactPane() {
-    const pane = document.getElementById('contactPane');
-    if (pane) {
-        pane.style.display = 'flex';
-    } else {
-        window.location.href = 'index.php?contact=1';
+(function () {
+    const confirmBox = document.getElementById('spConfirm');
+    const confirmClose = document.getElementById('spConfirmClose');
+    if (confirmBox && confirmClose) {
+        confirmClose.addEventListener('click', function () {
+            confirmBox.remove();
+        });
     }
-}
-function closeContactPane() { document.getElementById('contactPane').style.display = 'none'; }
 
-<?php if ($reopenForm): ?>
-    window.addEventListener('DOMContentLoaded', () => {
-        openContactPane();
+    document.querySelectorAll('.sp-ticket-head').forEach(function (head) {
+        head.addEventListener('click', function () {
+            const open = head.getAttribute('aria-expanded') === 'true';
+            head.setAttribute('aria-expanded', open ? 'false' : 'true');
+            document.getElementById(head.getAttribute('aria-controls')).hidden = open;
+        });
     });
-<?php endif; ?>
+
+    const tabs = Array.from(document.querySelectorAll('.sp-tab'));
+    const list = document.getElementById('spList');
+    const emptyNote = document.getElementById('spFilterEmpty');
+    const emptyText = { pending: 'No pending tickets right now.', answered: 'No answered tickets yet.', closed: 'No closed tickets yet.' };
+
+    function applyFilter(tab, focus) {
+        const filter = tab.dataset.filter;
+        tabs.forEach(function (item) {
+            const active = item === tab;
+            item.setAttribute('aria-selected', active ? 'true' : 'false');
+            item.tabIndex = active ? 0 : -1;
+        });
+        list.setAttribute('aria-labelledby', tab.id);
+        let shown = 0;
+        document.querySelectorAll('.sp-ticket').forEach(function (ticket) {
+            const match = filter === 'all' || ticket.dataset.status === filter;
+            ticket.hidden = !match;
+            if (match) shown++;
+        });
+        if (emptyNote) {
+            emptyNote.hidden = shown > 0;
+            emptyNote.textContent = shown > 0 ? '' : (emptyText[filter] || '');
+        }
+        if (focus) tab.focus();
+    }
+
+    tabs.forEach(function (tab, index) {
+        tab.addEventListener('click', function () { applyFilter(tab, false); });
+        tab.addEventListener('keydown', function (event) {
+            let next = index;
+            if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+            else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = tabs.length - 1;
+            else return;
+            event.preventDefault();
+            applyFilter(tabs[next], true);
+        });
+    });
+
+    if (window.location.hash.indexOf('#ticket-') === 0) {
+        const target = document.querySelector(window.location.hash);
+        if (target) target.scrollIntoView({ block: 'start' });
+    }
+})();
+
 </script>
 
-</body>
-</html>
+<?php require_once __DIR__ . '/includes/footer.php'; ?>

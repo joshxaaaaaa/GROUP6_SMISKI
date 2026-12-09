@@ -15,6 +15,9 @@
         <form action="index.php" method="POST" id="contactForm">
             <?= csrfField() ?>
             <input type="hidden" name="action" value="submit_contact">
+            <?php if (($contactReturnTo ?? '') === 'messages.php'): ?>
+                <input type="hidden" name="return" value="messages.php">
+            <?php endif; ?>
             <input type="hidden" name="form_token" value="<?= htmlspecialchars(generateFormToken('contact_form')) ?>">
 
             <div class="field">
@@ -76,5 +79,6 @@ document.addEventListener('DOMContentLoaded', openContactPane);
 <?php require __DIR__ . '/smis_widget.php'; ?>
 <script src="../assets/js/smis-chat.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/smis-chat.js') ?>"></script>
 <?php endif; ?>
+<script src="../assets/js/password-toggle.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/password-toggle.js') ?>"></script>
 </body>
 </html>

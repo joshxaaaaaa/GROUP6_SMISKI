@@ -312,6 +312,7 @@ function discountFormRow(array $d) {
 }
 
 require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/filter-bar.php';
 ?>
 <div class="a-head">
     <div>
@@ -329,45 +330,32 @@ require_once __DIR__ . '/includes/header.php';
 
 <div class="mini-stats">
     <?php foreach ($statusCounts as $statusKey => $count): ?>
-        <a href="discounts.php?status=<?= urlencode($statusKey) ?>" class="mini-stat<?= $filters['status'] === $statusKey ? ' is-active' : '' ?>">
+        <?php
+        $chipFilters = $activeFilters;
+        if ($filters['status'] === $statusKey) {
+            unset($chipFilters['status']);
+        } else {
+            $chipFilters['status'] = $statusKey;
+        }
+        $chipHref = 'discounts.php' . ($chipFilters ? '?' . http_build_query($chipFilters) : '');
+        ?>
+        <a href="<?= htmlspecialchars($chipHref) ?>" class="mini-stat<?= $filters['status'] === $statusKey ? ' is-active' : '' ?>"<?= $filters['status'] === $statusKey ? ' aria-current="true"' : '' ?>>
             <span class="status-pill <?= $statusPills[$statusKey] ?>"><?= htmlspecialchars(discountStatusLabel($statusKey)) ?></span>
             <strong><?= $count ?></strong>
         </a>
     <?php endforeach; ?>
 </div>
 
-<div class="a-card">
-    <form method="GET" action="discounts.php" data-validate data-no-lock class="filter-grid">
-        <div class="field span-2">
-            <label for="filter_q">Search</label>
-            <input type="text" id="filter_q" name="q" maxlength="100" value="<?= htmlspecialchars($filters['q']) ?>" placeholder="Discount name or description" class="input">
-        </div>
-        <div class="field">
-            <label for="filter_status">Status</label>
-            <select id="filter_status" name="status" class="select">
-                <option value="">All statuses</option>
-                <?php foreach ($discountStatusFilters as $statusKey): ?>
-                    <option value="<?= $statusKey ?>" <?= $filters['status'] === $statusKey ? 'selected' : '' ?>><?= htmlspecialchars(discountStatusLabel($statusKey)) ?></option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-        <div class="field">
-            <label for="filter_type">Type</label>
-            <select id="filter_type" name="type" class="select">
-                <option value="">All types</option>
-                <option value="percentage" <?= $filters['type'] === 'percentage' ? 'selected' : '' ?>>Percentage</option>
-                <option value="fixed" <?= $filters['type'] === 'fixed' ? 'selected' : '' ?>>Fixed amount</option>
-            </select>
-        </div>
-        <div class="field filter-actions">
-            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-filter"></i> Filter</button>
-            <a href="discounts.php" class="btn btn-ghost" title="Clear filters"><i class="fa-solid fa-rotate-left"></i> Reset</a>
-        </div>
-    </form>
-</div>
+<form method="GET" action="discounts.php" data-validate data-no-lock class="filter-bar" role="search" aria-label="Filter discounts">
+    <?= adminFilterSearch('filter_q', 'q', $filters['q'], 'Discount name or description') ?>
+    <?= adminFilterSelect('filter_status', 'status', 'Status', array_combine($discountStatusFilters, array_map('discountStatusLabel', $discountStatusFilters)), $filters['status'], 'All statuses') ?>
+    <?= adminFilterSelect('filter_type', 'type', 'Type', ['percentage' => 'Percentage', 'fixed' => 'Fixed amount'], $filters['type'], 'All types') ?>
+    <?= adminFilterActions('discounts.php', !empty($activeFilters)) ?>
+</form>
 
+<div class="admin-filter-results" data-admin-filter-results>
 <div class="a-card flush">
-    <div class="a-card-bar">
+    <div class="a-card-bar" data-admin-result-count>
         <?= $totalDiscounts ?> discount<?= $totalDiscounts === 1 ? '' : 's' ?> found<?= $totalPages > 1 ? ' · Page ' . $currentPage . ' of ' . $totalPages : '' ?>
     </div>
     <div class="a-table-wrap">
@@ -429,8 +417,8 @@ require_once __DIR__ . '/includes/header.php';
                             <td><span class="status-pill <?= $statusPills[$status] ?? 'pill-mute' ?>"><?= htmlspecialchars(discountStatusLabel($status)) ?></span></td>
                             <td>
                                 <div class="row-actions">
-                                    <button type="button" class="btn btn-secondary btn-sm btn-action-view" onclick='openViewModal(<?= jsonAttr($view) ?>)' title="View discount"><i class="fa-solid fa-eye"></i></button>
-                                    <button type="button" class="btn btn-secondary btn-sm btn-action-edit" onclick='openEditModal(<?= jsonAttr(discountFormRow($d)) ?>)' title="Edit discount"><i class="fa-solid fa-pen-to-square"></i></button>
+                                    <button type="button" class="btn btn-secondary btn-sm btn-action-view" onclick='openViewModal(<?= jsonAttr($view) ?>)' title="View discount"><i class="fa-solid fa-eye"></i> View</button>
+                                    <button type="button" class="btn btn-secondary btn-sm btn-action-edit" data-row-primary onclick='openEditModal(<?= jsonAttr(discountFormRow($d)) ?>)' title="Edit discount"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
                                     <form method="POST" data-confirm="<?= htmlspecialchars((int)$d['is_active'] === 1 ? 'Deactivate this discount? Customers will no longer be able to use it.' : 'Activate this discount? Eligible customers will be able to use it at checkout.', ENT_QUOTES, 'UTF-8') ?>">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="action" value="toggle">
@@ -447,7 +435,7 @@ require_once __DIR__ . '/includes/header.php';
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= (int)$d['id'] ?>">
                                         <input type="hidden" name="return_to" value="<?= htmlspecialchars($returnQuery) ?>">
-                                        <button type="submit" class="btn btn-danger btn-sm btn-action-delete" title="Delete discount"><i class="fa-solid fa-trash"></i></button>
+                                        <button type="submit" class="btn btn-danger btn-sm btn-action-delete" title="Delete discount"><i class="fa-solid fa-trash"></i> Delete</button>
                                     </form>
                                 </div>
                             </td>
@@ -458,6 +446,7 @@ require_once __DIR__ . '/includes/header.php';
         </table>
     </div>
     <?= renderPagination($currentPage, $totalPages, $activeFilters, 'discounts.php') ?>
+</div>
 </div>
 
 <?php

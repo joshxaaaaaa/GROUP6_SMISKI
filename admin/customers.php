@@ -122,9 +122,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$customers = $db->query("SELECT * FROM users WHERE role = 'customer' ORDER BY id DESC")->fetchAll();
+$filterQ = isset($_GET['q']) && is_string($_GET['q']) ? trim(preg_replace('/[\x00-\x1F\x7F]/u', '', $_GET['q'])) : '';
+if (mb_strlen($filterQ, 'UTF-8') > 100) {
+    $filterQ = mb_substr($filterQ, 0, 100, 'UTF-8');
+}
+$filterStatus = isset($_GET['status']) && is_string($_GET['status']) && in_array($_GET['status'], ['active', 'inactive'], true) ? $_GET['status'] : '';
+$filtersActive = $filterQ !== '' || $filterStatus !== '';
+$customerWhere = ["role = 'customer'"];
+$customerParams = [];
+if ($filterQ !== '') {
+    $like = '%' . addcslashes($filterQ, '%_\\') . '%';
+    $customerWhere[] = "(full_name LIKE ? OR email LIKE ? OR phone LIKE ? OR address LIKE ? OR CAST(id AS CHAR) = ?)";
+    array_push($customerParams, $like, $like, $like, $like, $filterQ);
+}
+if ($filterStatus !== '') {
+    $customerWhere[] = "status = ?";
+    $customerParams[] = $filterStatus;
+}
+$customerStmt = $db->prepare("SELECT * FROM users WHERE " . implode(' AND ', $customerWhere) . " ORDER BY id DESC");
+$customerStmt->execute($customerParams);
+$customers = $customerStmt->fetchAll();
 
 require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/filter-bar.php';
 ?>
 <div class="a-head">
     <div>
@@ -141,7 +161,15 @@ require_once __DIR__ . '/includes/header.php';
     <div class="alert alert-danger" role="alert"><i class="fa-solid fa-triangle-exclamation"></i> <span><?= htmlspecialchars($error) ?></span></div>
 <?php endif; ?>
 
+<form method="get" action="customers.php" class="filter-bar" role="search" aria-label="Filter customers">
+    <?= adminFilterSearch('custSearch', 'q', $filterQ, 'Name, email, phone or ID') ?>
+    <?= adminFilterSelect('custStatus', 'status', 'Status', ['active' => 'Active', 'inactive' => 'Inactive'], $filterStatus, 'All statuses') ?>
+    <?= adminFilterActions('customers.php', $filtersActive) ?>
+</form>
+
+<div class="admin-filter-results" data-admin-filter-results>
 <div class="a-card flush">
+    <div class="a-card-bar" data-admin-result-count><?= count($customers) ?> customer<?= count($customers) === 1 ? '' : 's' ?> found</div>
     <div class="a-table-wrap">
         <table class="a-table">
             <thead>
@@ -157,7 +185,7 @@ require_once __DIR__ . '/includes/header.php';
             </thead>
             <tbody>
                 <?php if (empty($customers)): ?>
-                    <tr><td colspan="7" class="empty-row">No customer records found.</td></tr>
+                    <tr><td colspan="7" class="empty-row"><?= $filtersActive ? 'No customers match your filters.' : 'No customer records found.' ?></td></tr>
                 <?php else: ?>
                     <?php foreach ($customers as $index => $c): ?>
                         <tr>
@@ -176,7 +204,7 @@ require_once __DIR__ . '/includes/header.php';
                             </td>
                             <td>
                                 <div class="row-actions">
-                                    <button onclick='openViewModal(<?= jsonAttr($c) ?>)' class="btn btn-secondary btn-sm" title="View Customer Details">
+                                    <button onclick='openViewModal(<?= jsonAttr($c) ?>)' class="btn btn-secondary btn-sm" data-row-primary title="View Customer Details">
                                         <i class="fa-solid fa-eye"></i> View
                                     </button>
                                     <button onclick='openEditModal(<?= jsonAttr($c) ?>)' class="btn btn-secondary btn-sm" title="Edit Customer">
@@ -226,6 +254,7 @@ require_once __DIR__ . '/includes/header.php';
             </tbody>
         </table>
     </div>
+</div>
 </div>
 
 <div id="viewModal" class="modal-overlay" style="display: none;" onclick="if (event.target === this) closeViewModal()">

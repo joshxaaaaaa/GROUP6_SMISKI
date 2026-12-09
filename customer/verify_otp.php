@@ -222,6 +222,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $_SESSION['pending_verification_user_id'],
                         $_SESSION['pending_verification_email']
                     );
+                    $nameParts = preg_split('/\s+/u', trim((string)$user['full_name']), 2);
+                    $_SESSION['signup_welcome_name'] = $nameParts[0] ?? '';
                     setFlash('success', 'Your email has been verified successfully. Your account is now ready.');
                     header("Location: login.php");
                     exit;
@@ -258,6 +260,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../assets/css/smiski.css">
+    <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-pages.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
 </head>
 <body>

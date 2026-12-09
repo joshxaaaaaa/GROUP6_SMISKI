@@ -1,6 +1,3 @@
--- Consolidated fresh-install database script.
--- The schema below reflects the project migrations through 016.
--- Run once against a fresh database; legacy-data backfills are not needed for a clean install.
 CREATE DATABASE IF NOT EXISTS db_smiski
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
@@ -271,7 +268,6 @@ CREATE TABLE system_settings (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- SMIS chat assistant (Gemini). Deleted after smis_retention_days.
 CREATE TABLE smis_conversations (
     id INT PRIMARY KEY AUTO_INCREMENT,
     user_id INT NULL,

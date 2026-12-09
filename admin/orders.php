@@ -315,14 +315,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirectTo('orders.php');
 }
 
-$orders = $db->query("
+$filterQ = isset($_GET['q']) && is_string($_GET['q']) ? trim(preg_replace('/[\x00-\x1F\x7F]/u', '', $_GET['q'])) : '';
+if (mb_strlen($filterQ, 'UTF-8') > 100) {
+    $filterQ = mb_substr($filterQ, 0, 100, 'UTF-8');
+}
+$orderStatusOptions = ['pending' => 'Pending', 'processing' => 'Processing', 'shipped' => 'Shipped', 'delivered' => 'Delivered', 'cancelled' => 'Cancelled'];
+$orderPaymentOptions = ['paid' => 'Paid / approved', 'pending_verification' => 'Verification pending', 'rejected' => 'Rejected', 'unpaid' => 'Unpaid'];
+$filterStatus = isset($_GET['status']) && is_string($_GET['status']) && isset($orderStatusOptions[$_GET['status']]) ? $_GET['status'] : '';
+$filterPayment = isset($_GET['payment']) && is_string($_GET['payment']) && isset($orderPaymentOptions[$_GET['payment']]) ? $_GET['payment'] : '';
+$filtersActive = $filterQ !== '' || $filterStatus !== '' || $filterPayment !== '';
+$orderWhere = [];
+$orderParams = [];
+if ($filterQ !== '') {
+    $like = '%' . addcslashes($filterQ, '%_\\') . '%';
+    $orderWhere[] = "(o.order_number LIKE ? OR o.customer_name LIKE ? OR u.email LIKE ? OR o.phone LIKE ?)";
+    array_push($orderParams, $like, $like, $like, $like);
+}
+if ($filterStatus !== '') {
+    $orderWhere[] = "o.status = ?";
+    $orderParams[] = $filterStatus;
+}
+if ($filterPayment === 'unpaid') {
+    $orderWhere[] = "(o.payment_status IS NULL OR o.payment_status NOT IN ('paid', 'pending_verification', 'rejected'))";
+} elseif ($filterPayment !== '') {
+    $orderWhere[] = "o.payment_status = ?";
+    $orderParams[] = $filterPayment;
+}
+$ordersStmt = $db->prepare("
     SELECT o.*, u.email AS customer_email
     FROM orders o
     LEFT JOIN users u ON o.customer_id = u.id
+    " . ($orderWhere ? 'WHERE ' . implode(' AND ', $orderWhere) : '') . "
     ORDER BY o.id DESC
-")->fetchAll();
+");
+$ordersStmt->execute($orderParams);
+$orders = $ordersStmt->fetchAll();
 
 require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/filter-bar.php';
 ?>
 <?php
     $orderPill = function ($status) {
@@ -350,7 +380,16 @@ require_once __DIR__ . '/includes/header.php';
     <div class="alert alert-danger" role="alert"><i class="fa-solid fa-circle-exclamation"></i> <span><?= htmlspecialchars($error) ?></span></div>
 <?php endif; ?>
 
+<form method="get" action="orders.php" class="filter-bar" role="search" aria-label="Filter orders">
+    <?= adminFilterSearch('orderSearch', 'q', $filterQ, 'Order #, customer or email') ?>
+    <?= adminFilterSelect('orderStatus', 'status', 'Status', $orderStatusOptions, $filterStatus, 'All statuses') ?>
+    <?= adminFilterSelect('orderPayment', 'payment', 'Payment', $orderPaymentOptions, $filterPayment, 'All payments') ?>
+    <?= adminFilterActions('orders.php', $filtersActive) ?>
+</form>
+
+<div class="admin-filter-results" data-admin-filter-results>
 <div class="a-card flush">
+    <div class="a-card-bar" data-admin-result-count><?= count($orders) ?> order<?= count($orders) === 1 ? '' : 's' ?> found</div>
     <div id="ordersTableScrollTop" class="a-table-scroll-top" role="region" aria-label="Scroll orders table horizontally" tabindex="0">
         <div id="ordersTableScrollTopContent"></div>
     </div>
@@ -360,18 +399,16 @@ require_once __DIR__ . '/includes/header.php';
                 <tr>
                     <th>Order #</th>
                     <th>Customer</th>
-                    <th>Phone</th>
-                    <th>Payment method</th>
-                    <th>Payment verification</th>
+                    <th>Payment</th>
                     <th class="num">Total</th>
-                    <th>Status</th>
+                    <th>Delivery</th>
                     <th>Date</th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($orders)): ?>
-                    <tr><td colspan="9" class="empty-row">No orders found.</td></tr>
+                    <tr><td colspan="7" class="empty-row"><?= $filtersActive ? 'No orders match your filters.' : 'No orders found.' ?></td></tr>
                 <?php else: ?>
                     <?php foreach ($orders as $index => $o): ?>
                         <?php
@@ -381,12 +418,11 @@ require_once __DIR__ . '/includes/header.php';
                         $paymentNeedsVerification = ($o['payment_status'] ?? '') === 'pending_verification';
                         ?>
                         <tr>
-                            <td class="mono"><?= htmlspecialchars($o['order_number']) ?></td>
+                            <td class="mono cell-line"><?= htmlspecialchars($o['order_number']) ?></td>
                             <td>
                                 <span class="cell-strong"><?= htmlspecialchars($o['customer_name']) ?></span>
                                 <span class="sub"><?= htmlspecialchars($o['customer_email'] ?? '') ?></span>
                             </td>
-                            <td class="muted"><?= htmlspecialchars($o['phone'] ?? '') ?></td>
                             <td>
                                 <span class="cell-strong" style="display:block; margin-bottom:.25rem;"><?= htmlspecialchars($o['payment_method']) ?></span>
                                 <?php if ($o['payment_status'] === 'paid'): ?>
@@ -399,49 +435,35 @@ require_once __DIR__ . '/includes/header.php';
                                     <span class="status-pill pill-mute"><i class="fa-solid fa-hand-holding-dollar"></i> COD (unpaid)</span>
                                 <?php endif; ?>
                             </td>
+                            <td class="num cell-strong">₱<?= number_format($o['total_amount'], 2) ?></td>
                             <td>
-                                <?php if ($isGcash && !empty($o['payment_receipt']) && $paymentNeedsVerification): ?>
+                                <?php $customerReceived = !empty($o['customer_received_at']); ?>
+                                <span class="status-pill <?= $customerReceived ? 'st-delivered' : $orderPill($o['status']) ?>">
+                                    <?php if ($customerReceived): ?><i class="fa-solid fa-box-open" aria-hidden="true"></i> Delivered &middot; Received<?php else: ?><?= ucfirst($o['status']) ?><?php endif; ?>
+                                </span>
+                            </td>
+                            <td class="muted cell-line"><?= date('M d, Y', strtotime($o['created_at'])) ?><span class="cell-sub"><?= date('h:i A', strtotime($o['created_at'])) ?></span></td>
+                            <td>
+                                <div class="row-actions">
+                                    <button onclick="viewOrderDetails(<?= $o['id'] ?>)" class="btn btn-secondary btn-sm" data-row-primary title="View Details">
+                                        <i class="fa-solid fa-eye"></i> Details
+                                    </button>
+                                    <?php if ($isGcash && !empty($o['payment_receipt']) && $paymentNeedsVerification): ?>
                                     <button type="button" class="btn btn-secondary btn-sm" onclick='openReceiptModal(<?= jsonAttr($o) ?>)'>
-                                        <img src="view-receipt.php?order_id=<?= (int)$o['id'] ?>" alt="" style="width:26px;height:26px;object-fit:cover;border-radius:6px;border:1px solid var(--line);">
-                                        View receipt
+                                    <img src="view-receipt.php?order_id=<?= (int)$o['id'] ?>" alt="" style="width:26px;height:26px;object-fit:cover;border-radius:6px;border:1px solid var(--line);">
+                                    View receipt
                                     </button>
                                 <?php elseif (($isGcash || $isCod) && $paymentNeedsVerification): ?>
                                     <button type="button" class="btn btn-secondary btn-sm" onclick='openReceiptModal(<?= jsonAttr($o) ?>)'>
-                                        <i class="fa-solid fa-receipt"></i> <?= $isCod ? 'Verify COD payment' : 'Verify payment' ?>
+                                    <i class="fa-solid fa-receipt"></i> <?= $isCod ? 'Verify COD payment' : 'Verify payment' ?>
                                     </button>
-                                <?php elseif ($isGcash && ($o['payment_status'] ?? '') === 'paid'): ?>
-                                    <span class="status-pill pill-ok"><i class="fa-solid fa-circle-check"></i> Approved</span>
-                                <?php elseif (strpos(strtolower($o['payment_method']), 'card') !== false): ?>
-                                    <span class="status-pill pill-info"><i class="fa-solid fa-shield-halved"></i> Auto-approved</span>
-                                <?php elseif ($isCod && ($o['payment_status'] ?? '') === 'paid'): ?>
-                                    <span class="status-pill pill-ok"><i class="fa-solid fa-circle-check"></i> Approved</span>
-                                <?php elseif ($isCod && ($o['payment_status'] ?? '') === 'rejected'): ?>
-                                    <span class="status-pill pill-bad"><i class="fa-solid fa-ban"></i> COD payment report rejected</span>
-                                <?php else: ?>
-                                    <span class="faint"><?= $isCod ? 'Awaiting customer payment report' : 'N/A' ?></span>
                                 <?php endif; ?>
-                            </td>
-                            <td class="num cell-strong">₱<?= number_format($o['total_amount'], 2) ?></td>
-                            <td>
-                                <span class="status-pill <?= $orderPill($o['status']) ?>">
-                                    <?= ucfirst($o['status']) ?>
-                                </span>
-                                <?php if (!empty($o['customer_received_at'])): ?>
-                                    <span class="status-pill pill-ok" style="display:inline-flex;margin-top:.35rem;"><i class="fa-solid fa-box-open"></i> Customer received</span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="muted" style="white-space:nowrap;"><?= date('M d, Y h:i A', strtotime($o['created_at'])) ?></td>
-                            <td>
-                                <div class="row-actions">
-                                    <button onclick="viewOrderDetails(<?= $o['id'] ?>)" class="btn btn-secondary btn-sm" title="View Details">
-                                        <i class="fa-solid fa-eye"></i> Details
-                                    </button>
-                                    <button onclick='openStatusModal(<?= jsonAttr($o) ?>)' title="Update Status" class="btn btn-primary btn-sm">
-                                        <i class="fa-solid fa-arrows-rotate"></i> Status
+                                    <button onclick='openStatusModal(<?= jsonAttr($o) ?>)' title="Update Status" class="btn btn-secondary btn-sm">
+                                        <i class="fa-solid fa-arrows-rotate"></i> Update status
                                     </button>
                                     <?php if ($o['status'] === 'delivered'): ?>
                                         <button type="button" class="btn btn-danger btn-sm" disabled title="Delivered orders can't be deleted" aria-label="Delete not available: order is delivered">
-                                            <i class="fa-solid fa-lock"></i>
+                                            <i class="fa-solid fa-lock"></i> Delete (locked)
                                         </button>
                                     <?php else: ?>
                                     <form method="POST" data-confirm="Are you sure you want to delete this order record?">
@@ -449,7 +471,7 @@ require_once __DIR__ . '/includes/header.php';
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= $o['id'] ?>">
                                         <button type="submit" class="btn btn-danger btn-sm" title="Delete Order" aria-label="Delete order">
-                                            <i class="fa-solid fa-trash"></i>
+                                            <i class="fa-solid fa-trash"></i> Delete order
                                         </button>
                                     </form>
                                     <?php endif; ?>
@@ -461,6 +483,7 @@ require_once __DIR__ . '/includes/header.php';
             </tbody>
         </table>
     </div>
+</div>
 </div>
 
 <div id="receiptModal" class="modal-overlay" style="display: none;">

@@ -14,12 +14,49 @@ requireAdminAccess();
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="../assets/css/admin.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/admin.css') ?>">
+    <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/aqua-pages.css') ?>">
+    <link rel="stylesheet" href="../assets/css/admin-aqua.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/admin-aqua.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
     <script src="../assets/js/form-validation.js" defer></script>
 </head>
 <body>
 
 <?php if (isAdminLoggedIn()): ?>
+<?php
+$adminCurrentPage = basename($_SERVER['PHP_SELF']);
+$adminNavCounts = ['inventory' => 0, 'customers' => 0, 'orders' => 0, 'reviews' => 0, 'messages' => 0];
+$adminNavQueries = [
+    'inventory' => "SELECT COUNT(*) FROM products WHERE stock_quantity <= 10 AND status = 'active'",
+    'customers' => "SELECT COUNT(*) FROM users WHERE role = 'customer'",
+    'orders' => "SELECT COUNT(*) FROM orders WHERE status = 'pending'",
+    'reviews' => "SELECT COUNT(*) FROM product_reviews WHERE status = 'pending'",
+    'messages' => "SELECT COUNT(*) FROM contact_messages WHERE is_read = 0",
+];
+$adminNavTitles = [
+    'inventory' => 'Active products low on stock',
+    'customers' => 'Customer accounts',
+    'orders' => 'Orders awaiting action',
+    'reviews' => 'Reviews awaiting moderation',
+    'messages' => 'Unread messages',
+];
+foreach ($adminNavQueries as $adminNavKey => $adminNavSql) {
+    try {
+        $adminNavCounts[$adminNavKey] = (int)getDB()->query($adminNavSql)->fetchColumn();
+    } catch (Throwable $adminNavError) {
+        $adminNavCounts[$adminNavKey] = 0;
+    }
+}
+$adminNavItem = function ($file, $icon, $label, $countKey = null) use ($adminCurrentPage, $adminNavCounts, $adminNavTitles) {
+    $isCurrent = $adminCurrentPage === $file;
+    $html = '<a href="' . $file . '" class="sidebar-nav-item' . ($isCurrent ? ' active' : '') . '"' . ($isCurrent ? ' aria-current="page"' : '') . '>';
+    $html .= '<i class="fa-solid ' . $icon . '" aria-hidden="true"></i> <span class="nav-label">' . $label . '</span>';
+    if ($countKey !== null && ($adminNavCounts[$countKey] ?? 0) > 0) {
+        $count = (int)$adminNavCounts[$countKey];
+        $html .= '<span class="nav-count" title="' . htmlspecialchars($adminNavTitles[$countKey]) . '"><span class="sr-only">' . htmlspecialchars($adminNavTitles[$countKey]) . ': </span>' . ($count > 99 ? '99+' : $count) . '</span>';
+    }
+    return $html . '</a>';
+};
+?>
 <div class="admin-wrapper">
 
     <aside class="admin-sidebar" id="adminSidebar">
@@ -34,47 +71,19 @@ requireAdminAccess();
         </div>
 
         <nav class="sidebar-nav" aria-label="Admin">
-            <div class="nav-section-title">Main menu</div>
-
-            <a href="index.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'index.php' ? 'active' : '' ?>">
-                <i class="fa-solid fa-gauge"></i> <span>Dashboard</span>
-            </a>
-            <a href="inventory.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'inventory.php' ? 'active' : '' ?>">
-                <i class="fa-solid fa-boxes-stacked"></i> <span>Inventory</span>
-            </a>
-            <a href="customers.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'customers.php' ? 'active' : '' ?>">
-                <i class="fa-solid fa-users"></i> <span>Customers</span>
-            </a>
-            <a href="orders.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'orders.php' ? 'active' : '' ?>">
-                <i class="fa-solid fa-receipt"></i> <span>Orders</span>
-            </a>
-            <a href="reviews.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'reviews.php' ? 'active' : '' ?>">
-                <i class="fa-solid fa-star-half-stroke"></i> <span>Product Reviews</span>
-            </a>
-            <a href="discounts.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'discounts.php' ? 'active' : '' ?>">
-                <i class="fa-solid fa-tags"></i> <span>Discounts</span>
-            </a>
-
-            <div class="nav-section-title" style="margin-top: 1.4rem;">Monitoring</div>
-
-            <a href="reports.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'reports.php' ? 'active' : '' ?>">
-                <i class="fa-solid fa-chart-line"></i> <span>Reports &amp; Analytics</span>
-            </a>
-            <a href="audit.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'audit.php' ? 'active' : '' ?>">
-                <i class="fa-solid fa-list-check"></i> <span>Audit Logs</span>
-            </a>
-            <a href="messages.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'messages.php' ? 'active' : '' ?>">
-                <i class="fa-solid fa-comments"></i> <span>Messages</span>
-            </a>
-            <a href="smis.php" class="sidebar-nav-item <?= basename($_SERVER['PHP_SELF']) === 'smis.php' ? 'active' : '' ?>">
-                <i class="fa-solid fa-robot"></i> <span>SMIS Chat</span>
-            </a>
+            <?= $adminNavItem('index.php', 'fa-gauge', 'Dashboard') ?>
+            <?= $adminNavItem('inventory.php', 'fa-boxes-stacked', 'Inventory', 'inventory') ?>
+            <?= $adminNavItem('customers.php', 'fa-users', 'Customers', 'customers') ?>
+            <?= $adminNavItem('orders.php', 'fa-receipt', 'Orders', 'orders') ?>
+            <?= $adminNavItem('reviews.php', 'fa-star-half-stroke', 'Product Reviews', 'reviews') ?>
+            <?= $adminNavItem('discounts.php', 'fa-tags', 'Discounts') ?>
+            <?= $adminNavItem('reports.php', 'fa-chart-line', 'Reports &amp; Analytics') ?>
+            <?= $adminNavItem('audit.php', 'fa-list-check', 'Audit Logs') ?>
+            <?= $adminNavItem('messages.php', 'fa-comments', 'Messages', 'messages') ?>
+            <?= $adminNavItem('smis.php', 'fa-robot', 'SMIS Chat') ?>
         </nav>
 
         <div class="sidebar-footer">
-            <a href="../customer/index.php" target="_blank" class="sidebar-store-link">
-                <i class="fa-solid fa-store"></i> <span>View customer store</span>
-            </a>
             <div class="user-info-box">
                 <div class="user-avatar"><i class="fa-solid fa-user-gear"></i></div>
                 <div class="user-details">
@@ -87,6 +96,7 @@ requireAdminAccess();
             </a>
         </div>
     </aside>
+    <div class="admin-scrim" id="adminScrim" hidden></div>
 
     <div class="logout-confirm-overlay" id="logoutConfirmModal" role="dialog" aria-modal="true" aria-labelledby="logoutConfirmTitle" onclick="if (event.target === this) closeLogoutConfirm()">
         <div class="logout-confirm-card">
@@ -121,7 +131,7 @@ requireAdminAccess();
     <div class="admin-main">
         <header class="admin-topbar">
             <div class="topbar-left">
-                <button type="button" class="sidebar-toggle-btn" onclick="toggleSidebar()" title="Toggle sidebar" aria-label="Toggle sidebar">
+                <button type="button" class="sidebar-toggle-btn" onclick="toggleSidebar()" title="Menu" aria-label="Open menu" aria-controls="adminSidebar" aria-expanded="false">
                     <i class="fa-solid fa-bars"></i>
                 </button>
                 <div class="topbar-page-title">
@@ -147,13 +157,9 @@ requireAdminAccess();
             </div>
 
             <div class="topbar-actions">
-                <a href="../customer/index.php" class="topbar-store-btn" target="_blank">
-                    <i class="fa-solid fa-arrow-up-right-from-square"></i> Storefront
+                <a href="../customer/index.php" class="topbar-store-btn" target="_blank" rel="noopener noreferrer">
+                    <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> <span>View store</span>
                 </a>
-                <div class="topbar-user">
-                    <i class="fa-solid fa-user-circle"></i>
-                    <span><?= htmlspecialchars($_SESSION['user_name'] ?? 'Admin') ?></span>
-                </div>
             </div>
         </header>
 

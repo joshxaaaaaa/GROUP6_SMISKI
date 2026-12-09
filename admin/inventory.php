@@ -273,14 +273,43 @@ $categories = $db->query("
 $categoryForm = $_SESSION['category_form'] ?? null;
 unset($_SESSION['category_form']);
 
-$products = $db->query("
+$filterQ = isset($_GET['q']) && is_string($_GET['q']) ? trim(preg_replace('/[\x00-\x1F\x7F]/u', '', $_GET['q'])) : '';
+if (mb_strlen($filterQ, 'UTF-8') > 100) {
+    $filterQ = mb_substr($filterQ, 0, 100, 'UTF-8');
+}
+$filterCategory = isset($_GET['category']) && is_string($_GET['category']) && ctype_digit($_GET['category']) ? (int)$_GET['category'] : 0;
+$filterStatus = isset($_GET['status']) && is_string($_GET['status']) && in_array($_GET['status'], ['active', 'inactive'], true) ? $_GET['status'] : '';
+$filtersActive = $filterQ !== '' || $filterCategory > 0 || $filterStatus !== '';
+
+$productWhere = [];
+$productParams = [];
+if ($filterQ !== '') {
+    $productWhere[] = "(p.name LIKE ? OR p.description LIKE ? OR CAST(p.id AS CHAR) = ?)";
+    $like = '%' . addcslashes($filterQ, '%_\\') . '%';
+    $productParams[] = $like;
+    $productParams[] = $like;
+    $productParams[] = $filterQ;
+}
+if ($filterCategory > 0) {
+    $productWhere[] = "p.category_id = ?";
+    $productParams[] = $filterCategory;
+}
+if ($filterStatus !== '') {
+    $productWhere[] = "p.status = ?";
+    $productParams[] = $filterStatus;
+}
+$productStmt = $db->prepare("
     SELECT p.*, c.name AS category_name
     FROM products p
     LEFT JOIN categories c ON p.category_id = c.id
+    " . ($productWhere ? 'WHERE ' . implode(' AND ', $productWhere) : '') . "
     ORDER BY p.id DESC
-")->fetchAll();
+");
+$productStmt->execute($productParams);
+$products = $productStmt->fetchAll();
 
 require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/filter-bar.php';
 ?>
 <div class="a-head">
     <div>
@@ -305,25 +334,32 @@ require_once __DIR__ . '/includes/header.php';
     <div class="alert alert-danger" role="alert"><i class="fa-solid fa-triangle-exclamation"></i> <span><?= htmlspecialchars($error) ?></span></div>
 <?php endif; ?>
 
+<form method="get" action="inventory.php" class="filter-bar" role="search" aria-label="Filter products">
+    <?= adminFilterSearch('invSearch', 'q', $filterQ, 'Name, description or ID') ?>
+    <?= adminFilterSelect('invCategory', 'category', 'Category', array_column($categories, 'name', 'id'), $filterCategory > 0 ? $filterCategory : '', 'All categories') ?>
+    <?= adminFilterSelect('invStatus', 'status', 'Status', ['active' => 'Active', 'inactive' => 'Inactive'], $filterStatus, 'All statuses') ?>
+    <?= adminFilterActions('inventory.php', $filtersActive) ?>
+</form>
+
+<div class="admin-filter-results" data-admin-filter-results>
 <div class="a-card flush">
+    <div class="a-card-bar" data-admin-result-count><?= count($products) ?> product<?= count($products) === 1 ? '' : 's' ?> found</div>
     <div class="a-table-wrap">
         <table class="a-table">
             <thead>
                 <tr>
                     <th>ID</th>
-                    <th>Image</th>
-                    <th>Product name</th>
+                    <th>Product</th>
                     <th>Category</th>
                     <th class="num">Price</th>
                     <th>Stock</th>
-                    <th>Availability</th>
                     <th>Status</th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($products)): ?>
-                    <tr><td colspan="9" class="empty-row">No products found in inventory.</td></tr>
+                    <tr><td colspan="7" class="empty-row"><?= $filtersActive ? 'No products match your filters.' : 'No products found in inventory.' ?></td></tr>
                 <?php else: ?>
                     <?php foreach ($products as $index => $p): ?>
                         <?php
@@ -333,21 +369,22 @@ require_once __DIR__ . '/includes/header.php';
                         <tr>
                             <td class="faint"><?= $p['id'] ?></td>
                             <td>
-                                <?php if (!empty($p['image'])): ?>
-                                    <img src="../<?= htmlspecialchars($p['image']) ?>" alt="<?= htmlspecialchars($p['name']) ?>" class="thumb">
-                                <?php else: ?>
-                                    <div class="thumb-ph"><i class="fa-solid fa-image"></i></div>
-                                <?php endif; ?>
+                                <div class="prod-cell">
+                                    <?php if (!empty($p['image'])): ?>
+                                        <img src="../<?= htmlspecialchars($p['image']) ?>" alt="<?= htmlspecialchars($p['name']) ?>" class="thumb">
+                                    <?php else: ?>
+                                        <div class="thumb-ph"><i class="fa-solid fa-image"></i></div>
+                                    <?php endif; ?>
+                                    <span class="cell-strong"><?= htmlspecialchars($p['name']) ?></span>
+                                </div>
                             </td>
-                            <td class="cell-strong"><?= htmlspecialchars($p['name']) ?></td>
                             <td class="muted"><?= htmlspecialchars($p['category_name'] ?? 'General') ?></td>
                             <td class="num cell-strong">₱<?= number_format($p['price'], 2) ?></td>
                             <td>
                                 <span class="status-pill <?= $stockPill ?>">
-                                    <?= $p['stock_quantity'] ?> units
+                                    <?php if ($sq <= 10): ?><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <?php endif; ?><?= $sq ?> <?= $sq === 1 ? 'unit' : 'units' ?>
                                 </span>
                             </td>
-                            <td><?= htmlspecialchars($p['availability_override'] === 'pre_order' ? 'Pre-order' : ($p['availability_override'] === 'restocking' ? 'Restocking' : 'Automatic')) ?></td>
                             <td>
                                 <span class="status-pill <?= $p['status'] === 'active' ? 'pill-ok' : 'pill-mute' ?>">
                                     <?= ucfirst($p['status']) ?>
@@ -355,7 +392,7 @@ require_once __DIR__ . '/includes/header.php';
                             </td>
                             <td>
                                 <div class="row-actions">
-                                    <button onclick='openViewModal(<?= jsonAttr($p) ?>)' class="btn btn-secondary btn-sm" title="View product details">
+                                    <button onclick='openViewModal(<?= jsonAttr($p) ?>)' class="btn btn-secondary btn-sm" data-row-primary title="View product details">
                                         <i class="fa-solid fa-eye"></i> View
                                     </button>
                                     <button onclick='openEditModal(<?= jsonAttr($p) ?>)' class="btn btn-secondary btn-sm" title="Edit product">
@@ -393,6 +430,7 @@ require_once __DIR__ . '/includes/header.php';
             </tbody>
         </table>
     </div>
+</div>
 </div>
 
 <div id="addModal" class="modal-overlay" style="display: none;">

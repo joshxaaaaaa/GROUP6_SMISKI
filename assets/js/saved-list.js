@@ -15,8 +15,10 @@
     }
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', revealActiveTab);
+        document.addEventListener('DOMContentLoaded', initializeSavedControls);
     } else {
         revealActiveTab();
+        initializeSavedControls();
     }
 
     function notify(title, message, ok) {
@@ -83,7 +85,12 @@
         var empty = document.getElementById('savedEmpty');
         var focusTarget = null;
         if (item) {
-            var next = item.nextElementSibling || item.previousElementSibling;
+            var next = item.nextElementSibling;
+            while (next && next.hidden) next = next.nextElementSibling;
+            if (!next) {
+                next = item.previousElementSibling;
+                while (next && next.hidden) next = next.previousElementSibling;
+            }
             if (next) {
                 focusTarget = next.querySelector('.saved-remove') || next.querySelector('a, button');
             }
@@ -115,8 +122,65 @@
                 } else if (focusTarget) {
                     focusTarget.focus();
                 }
+                applySavedControls();
             }, 260);
         }
+    }
+
+    function applySavedControls() {
+        var page = document.getElementById('savedPage');
+        var grid = document.getElementById('savedGrid');
+        var seriesFilter = document.getElementById('savedSeriesFilter');
+        var sortSelect = document.getElementById('savedSort');
+        var filterEmpty = document.getElementById('savedFilterEmpty');
+        if (!page || !grid) return;
+
+        var selectedSeries = seriesFilter ? seriesFilter.value : 'all';
+        var sortOrder = sortSelect ? sortSelect.value : 'newest';
+        var cards = Array.prototype.slice.call(grid.querySelectorAll('.saved-item'));
+        cards.sort(function (a, b) {
+            if (sortOrder === 'price_asc' || sortOrder === 'price_desc') {
+                var priceDifference = parseFloat(a.dataset.price || '0') - parseFloat(b.dataset.price || '0');
+                if (priceDifference !== 0) return sortOrder === 'price_asc' ? priceDifference : -priceDifference;
+            }
+            return (parseInt(b.dataset.savedAt || '0', 10) - parseInt(a.dataset.savedAt || '0', 10))
+                || (parseInt(b.dataset.savedId || '0', 10) - parseInt(a.dataset.savedId || '0', 10));
+        });
+
+        cards.forEach(function (card) {
+            grid.appendChild(card);
+            card.hidden = selectedSeries !== 'all' && card.dataset.series !== selectedSeries;
+        });
+
+        var visibleCards = cards.filter(function (card) { return !card.hidden; });
+        if (filterEmpty) filterEmpty.hidden = visibleCards.length > 0;
+    }
+
+    function initializeSavedControls() {
+        var seriesFilter = document.getElementById('savedSeriesFilter');
+        var sortSelect = document.getElementById('savedSort');
+        var clearButton = document.getElementById('savedClearFilters');
+
+        if (seriesFilter) seriesFilter.addEventListener('change', applySavedControls);
+        if (sortSelect) sortSelect.addEventListener('change', applySavedControls);
+        if (clearButton) {
+            clearButton.addEventListener('click', function () {
+                if (seriesFilter) seriesFilter.value = 'all';
+                if (sortSelect) sortSelect.value = 'newest';
+                applySavedControls();
+                if (seriesFilter) seriesFilter.focus();
+            });
+        }
+        applySavedControls();
+    }
+
+    function showRemovedPill(form, data, productName) {
+        var csrfInput = form.querySelector('input[name="csrf_token"]');
+        if (data.undoMessage && csrfInput && window.showUndoPill) {
+            window.showUndoPill(data.undoMessage, csrfInput.value, 'saved.php', 'saved.php');
+            return;
+        }
+        notify('Removed from saved list', data.productName || productName, true);
     }
 
     var promptReturnFocus = null;
@@ -226,7 +290,7 @@
                 if (isRemoveForm) {
                     setSavedState(productId, false);
                     updateSavedPage(form, data.count);
-                    notify('Removed from saved list', data.productName || productName, true);
+                    showRemovedPill(form, data, productName);
                     return;
                 }
                 setSavedState(productId, !!data.saved);
@@ -235,6 +299,8 @@
                 } else {
                     if (document.getElementById('savedPage')) {
                         updateSavedPage(form, data.count);
+                        showRemovedPill(form, data, productName);
+                        return;
                     }
                     notify('Removed from saved list', data.productName || productName, true);
                 }

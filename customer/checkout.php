@@ -65,6 +65,7 @@ foreach ($products as $p) {
     $cartItems[] = [
         'id' => $p['id'],
         'name' => $p['name'],
+        'image' => $p['image'] ?? '',
         'price' => $p['price'],
         'category_name' => $p['category_name'] ?? '',
         'quantity' => $qty,
@@ -560,7 +561,12 @@ if (file_exists('includes/header.php')) {
                             </div>
                             <div class="field" style="margin-bottom:0;">
                                 <label for="card_cvv_input">CVV / CVC</label>
-                                <input type="password" id="card_cvv_input" name="card_cvv" data-required-when-shown inputmode="numeric" maxlength="4" pattern="[0-9]{3,4}" data-msg-pattern="Please enter the 3- or 4-digit security code (CVV)." placeholder="123" class="input<?= invalidClass($errors, 'card_cvv') ?>"<?= invalidAttr($errors, 'card_cvv') ?> autocomplete="cc-csc">
+                                <div class="input-wrap">
+                                    <input type="password" id="card_cvv_input" name="card_cvv" data-required-when-shown inputmode="numeric" maxlength="4" pattern="[0-9]{3,4}" data-msg-pattern="Please enter the 3- or 4-digit security code (CVV)." placeholder="123" class="input<?= invalidClass($errors, 'card_cvv') ?>"<?= invalidAttr($errors, 'card_cvv') ?> autocomplete="cc-csc">
+                                    <button type="button" class="input-eye" title="Show password" aria-label="Show password" aria-controls="card_cvv_input" aria-pressed="false">
+                                        <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                                    </button>
+                                </div>
                                 <?= fieldError($errors, 'card_cvv') ?>
                             </div>
                         </div>
@@ -572,7 +578,13 @@ if (file_exists('includes/header.php')) {
                     <?php foreach ($cartItems as $item): ?>
                         <div class="item-row">
                             <div style="display:flex; align-items:center; gap:.85rem; min-width:0;">
-                                <div class="ir-icon"><i class="fa-solid fa-box"></i></div>
+                                <div class="ir-icon">
+                                    <?php if (!empty($item['image'])): ?>
+                                        <img src="../<?= htmlspecialchars($item['image']) ?>" alt="" loading="lazy">
+                                    <?php else: ?>
+                                        <i class="fa-solid fa-box" aria-hidden="true"></i>
+                                    <?php endif; ?>
+                                </div>
                                 <div style="min-width:0;">
                                     <div style="font-weight:600;"><?= htmlspecialchars($item['name']) ?></div>
                                     <div class="faint" style="font-size:.82rem;">Qty <?= $item['quantity'] ?> × ₱<?= number_format($item['price'], 2) ?></div>
