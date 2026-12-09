@@ -347,7 +347,8 @@ $statusChip = $statusChips[$availabilityState] ?? $statusChips['in_stock'];
 $availableText = $isPreOrder ? $availableQuantity . ' available for pre-order' : $availableQuantity . ' available';
 $canBuy = !(function_exists('isAdminLoggedIn') && isAdminLoggedIn()) && $productAvailable && $availableQuantity > 0;
 
-require_once __DIR__ . '/includes/header.php';
+$pageTitle = $pageTitle ?? 'Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <div class="container pdp">
 
@@ -467,7 +468,7 @@ require_once __DIR__ . '/includes/header.php';
         <div class="rv-head">
             <h2 id="rvHeading">Customer Reviews</h2>
             <?php if ($canReview || $canEditReview): ?>
-                <a href="#reviewForm" class="rv-btn"><i class="fa-solid fa-pen" aria-hidden="true"></i> <?= $canEditReview ? 'Edit your review' : 'Write a review' ?></a>
+                <a href="#reviewForm" class="rv-btn" aria-haspopup="dialog" aria-controls="reviewModal" aria-expanded="false"><i class="fa-solid fa-pen" aria-hidden="true"></i> <?= $canEditReview ? 'Edit your review' : 'Write a review' ?></a>
             <?php elseif (!$isReviewCustomer && !isAdminLoggedIn()): ?>
                 <a href="login.php" class="rv-btn"><i class="fa-solid fa-pen" aria-hidden="true"></i> Write a review</a>
             <?php elseif ($isReviewCustomer && !$myReview): ?>
@@ -546,14 +547,15 @@ require_once __DIR__ . '/includes/header.php';
                     }
                     $rfOpen = $reviewFormError !== '' || !empty($reviewErrors);
                 ?>
-                <form method="POST" enctype="multipart/form-data" action="<?= htmlspecialchars($productUrl) ?>#reviews" class="rf" id="reviewForm" aria-labelledby="rfTitle"<?= $rfOpen ? '' : ' hidden' ?> data-photos="<?= htmlspecialchars(json_encode($rfPhotos), ENT_QUOTES, 'UTF-8') ?>" data-max-photos="<?= (int)REVIEW_PHOTO_MAX_COUNT ?>" data-max-bytes="<?= (int)REVIEW_PHOTO_MAX_BYTES ?>">
+                <div class="rf-modal<?= $rfOpen ? ' is-open' : '' ?>" id="reviewModal"<?= $rfOpen ? '' : ' hidden' ?>>
+                <form method="POST" enctype="multipart/form-data" action="<?= htmlspecialchars($productUrl) ?>#reviews" class="rf" id="reviewForm" role="dialog" aria-modal="true" aria-labelledby="rfTitle" tabindex="-1" data-photos="<?= htmlspecialchars(json_encode($rfPhotos), ENT_QUOTES, 'UTF-8') ?>" data-max-photos="<?= (int)REVIEW_PHOTO_MAX_COUNT ?>" data-max-bytes="<?= (int)REVIEW_PHOTO_MAX_BYTES ?>">
                     <?= csrfField() ?>
                     <input type="hidden" name="action" value="<?= $reviewActionValue ?>">
                     <input type="hidden" name="form_token" value="<?= htmlspecialchars($reviewToken) ?>">
                     <input type="hidden" name="order_id" value="<?= (int)$reviewOrderId ?>">
 
                     <div class="rf-head">
-                        <h3 id="rfTitle"><?= $canEditReview ? 'Edit your review' : 'Write a review' ?></h3>
+                        <h3 id="rfTitle"><?= $canEditReview ? 'Edit your review' : 'Write your review' ?></h3>
                         <button type="button" class="rf-close" data-rf-close aria-label="Close review form"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     </div>
 
@@ -609,6 +611,7 @@ require_once __DIR__ . '/includes/header.php';
                         <button type="button" class="pdp-btn pdp-btn-secondary" data-rf-close>Cancel</button>
                     </div>
                 </form>
+                </div>
                 <?php if ($canEditReview): ?>
                     <form method="POST" action="<?= htmlspecialchars($productUrl) ?>#reviews" class="review-delete-form" data-confirm="Delete your review and its photos? This cannot be undone.">
                         <?= csrfField() ?>
@@ -711,7 +714,11 @@ require_once __DIR__ . '/includes/header.php';
             <h2 id="pdpRelatedHeading">More from <?= htmlspecialchars($seriesName) ?></h2>
             <ul class="pdp-grid">
                 <?php foreach ($relatedProducts as $related): ?>
-                    <?php $relatedDimmed = in_array(smisProductAvailabilityState($related), ['out_of_stock', 'restocking'], true); ?>
+                    <?php
+                        $relatedDimmed = in_array(smisProductAvailabilityState($related), ['out_of_stock', 'restocking'], true);
+                        $relatedAdminView = function_exists('isAdminLoggedIn') && isAdminLoggedIn();
+                        $relatedCanBuy = smisProductIsPurchasable($related);
+                    ?>
                     <li>
                         <article class="pdp-card<?= $relatedDimmed ? ' is-image-dimmed' : '' ?>" aria-label="<?= htmlspecialchars($related['name'] . ', ₱' . number_format((float)$related['price'], 2), ENT_QUOTES, 'UTF-8') ?>">
                             <a href="product.php?id=<?= (int)$related['id'] ?>" class="pdp-card-media" tabindex="-1" aria-hidden="true">
@@ -725,7 +732,12 @@ require_once __DIR__ . '/includes/header.php';
                             <div class="pdp-card-body">
                                 <span class="pdp-card-series"><?= htmlspecialchars($seriesName) ?></span>
                                 <h3><a href="product.php?id=<?= (int)$related['id'] ?>"><?= htmlspecialchars($related['name']) ?></a></h3>
-                                <span class="pdp-card-price">₱<?= number_format((float)$related['price'], 2) ?></span>
+                                <div class="pdp-card-bottom">
+                                    <span class="pdp-card-price">₱<?= number_format((float)$related['price'], 2) ?></span>
+                                    <button type="button" class="cart-icon-btn" aria-label="<?= $relatedAdminView ? 'Cart disabled in Admin mode' : 'Add ' . htmlspecialchars($related['name'], ENT_QUOTES, 'UTF-8') . ' to cart' ?>" <?= ($relatedAdminView || !$relatedCanBuy) ? 'disabled aria-disabled="true"' : '' ?><?php if (!$relatedAdminView): ?> onclick='addToCart(<?= (int)$related['id'] ?>, <?= htmlspecialchars(json_encode($related['name']), ENT_QUOTES, 'UTF-8') ?>, this)'<?php endif; ?>>
+                                        <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
+                                    </button>
+                                </div>
                             </div>
                         </article>
                     </li>
@@ -939,33 +951,138 @@ require_once __DIR__ . '/includes/header.php';
     syncRemoved();
     renderSlots();
 
-    function openForm() {
-        form.hidden = false;
-        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    function fileSignature(file) {
+        return [file.name, file.size, file.lastModified, file.type].join('|');
+    }
+
+    const initialRating = ratingInput.value;
+    const initialReviewText = textarea.value;
+    const initialFiles = Array.from(fileInput.files || []).map(fileSignature);
+    const initialRemovedIds = removedIds.slice();
+
+    function hasUnsavedChanges() {
+        const currentFiles = newFiles.map(fileSignature);
+        return ratingInput.value !== initialRating
+            || textarea.value !== initialReviewText
+            || currentFiles.join('\n') !== initialFiles.join('\n')
+            || removedIds.join(',') !== initialRemovedIds.join(',');
+    }
+
+    function discardChanges() {
+        textarea.value = initialReviewText;
+        setRating(parseInt(initialRating, 10) || 0, false);
+        newFiles = [];
+        removedIds.splice(0, removedIds.length);
+        fileInput.value = '';
+        syncFiles();
+        syncRemoved();
+        showPhotoError('');
+        renderSlots();
+        updateCount();
+    }
+
+    const modal = document.getElementById('reviewModal');
+    let opener = document.querySelector('a[href="#reviewForm"]');
+    let modalIsOpen = !modal.hidden;
+    let previousBodyOverflow = '';
+    let previousHtmlOverflow = '';
+    let closeTimer = null;
+    if (modalIsOpen) {
+        previousBodyOverflow = document.body.style.overflow;
+        previousHtmlOverflow = document.documentElement.style.overflow;
+        document.body.style.overflow = 'hidden';
+        document.documentElement.style.overflow = 'hidden';
+    }
+
+    function focusIntoForm() {
         const target = stars.find(function (star) { return star.tabIndex === 0; }) || stars[0];
         target.focus({ preventScroll: true });
     }
 
-    let opener = null;
+    function openForm(trigger) {
+        if (closeTimer !== null) {
+            window.clearTimeout(closeTimer);
+            closeTimer = null;
+        }
+        if (!modalIsOpen) {
+            previousBodyOverflow = document.body.style.overflow;
+            previousHtmlOverflow = document.documentElement.style.overflow;
+            document.body.style.overflow = 'hidden';
+            document.documentElement.style.overflow = 'hidden';
+            modalIsOpen = true;
+        }
+        if (trigger) opener = trigger;
+        modal.hidden = false;
+        modal.inert = false;
+        if (opener) opener.setAttribute('aria-expanded', 'true');
+        modal.getBoundingClientRect();
+        modal.classList.add('is-open');
+        focusIntoForm();
+    }
+
     function closeForm() {
-        form.hidden = true;
-        if (opener) opener.focus();
+        if (!modalIsOpen) return;
+        if (hasUnsavedChanges() && !window.confirm('Discard changes?')) return;
+        if (hasUnsavedChanges()) discardChanges();
+
+        modalIsOpen = false;
+        modal.classList.remove('is-open');
+        modal.inert = true;
+        document.body.style.overflow = previousBodyOverflow;
+        document.documentElement.style.overflow = previousHtmlOverflow;
+        if (opener) opener.setAttribute('aria-expanded', 'false');
+        if (closeTimer !== null) window.clearTimeout(closeTimer);
+        const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200;
+        closeTimer = window.setTimeout(function () {
+            if (!modalIsOpen) modal.hidden = true;
+            closeTimer = null;
+        }, delay);
+        if (opener && opener.isConnected) opener.focus({ preventScroll: true });
     }
 
     document.querySelectorAll('a[href="#reviewForm"]').forEach(function (link) {
         link.addEventListener('click', function (event) {
             event.preventDefault();
-            opener = link;
-            openForm();
+            openForm(link);
         });
     });
     form.querySelectorAll('[data-rf-close]').forEach(function (button) {
         button.addEventListener('click', closeForm);
     });
-    form.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape') closeForm();
+    modal.addEventListener('click', function (event) {
+        if (event.target === modal) closeForm();
     });
-    if (window.location.hash === '#reviewForm' && form.hidden) openForm();
+    modal.addEventListener('keydown', function (event) {
+        if (!modalIsOpen) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            closeForm();
+            return;
+        }
+        if (event.key !== 'Tab') return;
+
+        const focusable = Array.from(form.querySelectorAll(
+            'a[href], button:not([disabled]), input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter(function (element) {
+            return element.tabIndex >= 0 && !element.hidden && element.getClientRects().length > 0;
+        });
+        if (!focusable.length) {
+            event.preventDefault();
+            form.focus();
+            return;
+        }
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && (document.activeElement === first || !form.contains(document.activeElement))) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !form.contains(document.activeElement))) {
+            event.preventDefault();
+            first.focus();
+        }
+    });
+    if (modalIsOpen || window.location.hash === '#reviewForm') openForm(opener);
 
     form.addEventListener('submit', function () {
         submitButton.disabled = true;
@@ -1178,4 +1295,4 @@ async function addToCartQty(productId, productName) {
 updateQuantityButtons();
 </script>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

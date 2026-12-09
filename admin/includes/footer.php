@@ -1,5 +1,9 @@
 <?php
 require_once __DIR__ . '/../../config/db.php';
+if (($pageShell ?? '') === 'standalone') {
+    echo '</body></html>';
+    return;
+}
 requireAdminAccess();
 ?>
 <?php if (isAdminLoggedIn()): ?>

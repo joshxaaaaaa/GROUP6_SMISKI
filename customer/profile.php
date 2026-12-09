@@ -241,7 +241,8 @@ if ($storedProfilePicture !== '' && strpos($storedProfilePicture, 'assets/upload
     }
 }
 
-require_once __DIR__ . '/includes/header.php';
+$pageTitle = $pageTitle ?? 'Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <div class="container profile-page">
     <div class="page-head profile-page-head">
@@ -832,4 +833,4 @@ openProfilePictureModal();
 <?php endif; ?>
 </script>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

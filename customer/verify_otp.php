@@ -247,12 +247,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $expiryRemaining = getVerificationOTPExpiryRemaining($userId);
 }
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verify Email - Project Smiski</title>
+<?php
+$pageShell = 'standalone';
+$pageTitle = 'Verify Email - Project Smiski';
+include __DIR__ . '/includes/header.php';
+?>
     <script>
         (function () { try { if (localStorage.getItem('smiski-theme') === 'glow') { document.documentElement.setAttribute('data-theme', 'glow'); } } catch (e) {} })();
     </script>
@@ -335,5 +334,4 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </main>
 <script src="../assets/js/form-validation.js"></script>
 <script src="../assets/js/otp-workflow.js"></script>
-</body>
-</html>
+<?php include __DIR__ . '/includes/footer.php'; ?>

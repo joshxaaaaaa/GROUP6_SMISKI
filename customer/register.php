@@ -216,12 +216,11 @@ if (array_intersect(['name', 'email', 'password', 'password_confirm'], array_key
     $registrationStep = 1;
 }
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Create account - Project Smiski</title>
+<?php
+$pageShell = 'standalone';
+$pageTitle = 'Create account - Project Smiski';
+include __DIR__ . '/includes/header.php';
+?>
     <script>
         (function () { try { if (localStorage.getItem('smiski-theme') === 'glow') { document.documentElement.setAttribute('data-theme', 'glow'); } } catch (e) {} })();
     </script>
@@ -520,5 +519,4 @@ document.addEventListener('DOMContentLoaded', updateRegistrationState);
 <script src="../assets/js/theme-toggle.js"></script>
 <script src="../assets/js/password-toggle.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/password-toggle.js') ?>"></script>
 
-</body>
-</html>
+<?php include __DIR__ . '/includes/footer.php'; ?>

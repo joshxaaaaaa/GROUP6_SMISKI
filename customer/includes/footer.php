@@ -1,3 +1,9 @@
+<?php
+if (($pageShell ?? '') === 'standalone') {
+    echo '</body></html>';
+    return;
+}
+?>
 <div class="modal-overlay" id="contactModal" role="dialog" aria-modal="true" aria-labelledby="contactModalTitle" onclick="if (event.target === this) closeContactPane()">
     <div class="modal-card">
         <button type="button" class="modal-close" onclick="closeContactPane()" aria-label="Close">&times;</button>

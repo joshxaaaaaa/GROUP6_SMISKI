@@ -106,9 +106,8 @@ $statusMeta = [
     'closed' => ['Closed', 'fa-lock'],
 ];
 
-if (file_exists('includes/header.php')) {
-    include 'includes/header.php';
-}
+$pageTitle = $pageTitle ?? 'Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <div class="container sp">
 
@@ -117,16 +116,6 @@ if (file_exists('includes/header.php')) {
             <h1>Support &amp; messages</h1>
             <p>Your past inquiries and the replies from our support team</p>
         </div>
-        <?php if (!$isLoggedIn): ?>
-            <div class="sp-head-actions">
-                <a href="login.php" class="sp-btn sp-btn-primary">
-                    <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Log in to send a message
-                </a>
-                <a href="index.php?contact=1" class="sp-btn sp-btn-secondary">
-                    <i class="fa-solid fa-envelope" aria-hidden="true"></i> Contact Us as a guest
-                </a>
-            </div>
-        <?php endif; ?>
     </div>
 
     <?php if ($messageSuccess): ?>
@@ -299,4 +288,4 @@ if (file_exists('includes/header.php')) {
 
 </script>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

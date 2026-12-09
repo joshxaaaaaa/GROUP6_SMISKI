@@ -302,7 +302,8 @@ if ($trackedOrder) {
     $selectedOrderId = $orders[0]['id'];
 }
 
-require_once __DIR__ . '/includes/header.php';
+$pageTitle = $pageTitle ?? 'Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <?php
     $statusMeta = function ($status) {
@@ -396,7 +397,7 @@ require_once __DIR__ . '/includes/header.php';
         <div class="order-layout">
 
             <div>
-                <div class="label order-list-heading" id="orderListHeading" style="margin-bottom:.6rem;">Your orders (<?= count($orders) ?>)</div>
+                <div class="label order-list-heading" id="orderListHeading" style="margin-bottom:.6rem;">Your orders</div>
                 <div class="order-list">
                     <?php foreach ($orders as $order): ?>
                         <?php $isSelected = ($order['id'] == $selectedOrderId); ?>
@@ -487,7 +488,7 @@ require_once __DIR__ . '/includes/header.php';
                         <div class="od-grid">
 
                             <div class="order-items-panel">
-                                <h4 style="font-size:1rem; margin-bottom:.7rem;"><i class="fa-solid fa-boxes-packing" style="color: var(--glow-deep);"></i> Ordered items (<?= count($items) ?>)</h4>
+                                <h4 style="font-size:1rem; margin-bottom:.7rem;"><i class="fa-solid fa-boxes-packing" style="color: var(--glow-deep);"></i> Order items</h4>
                                 <div class="subcard order-items-card" style="padding-top:.4rem; padding-bottom:.4rem;">
                                     <?php foreach ($items as $item): ?>
                                         <?php $itemReview = $isCustomer && $status === 'delivered' ? ($customerReviewsByOrderProduct[(int)$order['id'] . ':' . (int)$item['product_id']] ?? null) : null; ?>
@@ -653,7 +654,6 @@ document.querySelectorAll('.order-list-card').forEach(card => {
 
 const ordersSearchInput = document.getElementById('order-search');
 const ordersFilterEmpty = document.getElementById('ordersFilterEmpty');
-const ordersListHeading = document.getElementById('orderListHeading');
 const ordersStatusFilter = document.querySelector('.orders-status-filter');
 if (ordersSearchInput && ordersSearchInput.form.dataset.customerSearch === 'true') {
     const filterOrdersByNumber = () => {
@@ -670,10 +670,6 @@ if (ordersSearchInput && ordersSearchInput.form.dataset.customerSearch === 'true
 
         if (ordersFilterEmpty) {
             ordersFilterEmpty.hidden = visibleCards.length > 0;
-        }
-
-        if (ordersListHeading) {
-            ordersListHeading.textContent = `Your orders (${visibleCards.length})`;
         }
 
         if (visibleCards.length === 0) {
@@ -704,4 +700,4 @@ if (ordersSearchInput && ordersSearchInput.form.dataset.customerSearch === 'true
 }
 </script>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

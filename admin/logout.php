@@ -6,18 +6,15 @@ $confirmed = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['confirm_logout'] 
 requireAdminAccess();
 
 if (!$confirmed) {
+    $pageShell = 'standalone';
+    $pageTitle = 'Log Out - Admin Portal';
     $cancelUrl = 'index.php';
     $referer = $_SERVER['HTTP_REFERER'] ?? '';
     if ($referer !== '' && parse_url($referer, PHP_URL_HOST) === ($_SERVER['HTTP_HOST'] ?? '') && strpos($referer, 'logout.php') === false) {
         $cancelUrl = $referer;
     }
     ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Log Out - Admin Portal</title>
+<?php include __DIR__ . '/includes/header.php'; ?>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -42,8 +39,7 @@ if (!$confirmed) {
             <button type="submit" class="btn btn-confirm">Confirm</button>
         </form>
     </div>
-</body>
-</html>
+<?php include __DIR__ . '/includes/footer.php'; ?>
     <?php
     exit;
 }

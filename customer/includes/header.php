@@ -1,5 +1,17 @@
 <?php
 require_once __DIR__ . '/../../config/db.php';
+$pageTitle = $pageTitle ?? 'Project Smiski';
+if (in_array($pageShell ?? '', ['standalone', 'policy'], true)) {
+    ?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></title>
+<?php
+    return;
+}
 require_once __DIR__ . '/../../config/smis.php';
 
 enforceActiveCustomerAccount();
@@ -26,7 +38,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Project Smiski</title>
+    <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></title>
     <script>
         (function () {
             try {
@@ -47,7 +59,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
     <link rel="stylesheet" href="../assets/css/smis-chat.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/smis-chat.css') ?>">
     <?php endif; ?>
 </head>
-<body>
+<body<?= $current_page === 'product.php' ? ' class="product-detail-page"' : '' ?>>
 
 <?php
 $isAdminView = isAdminLoggedIn();
@@ -266,14 +278,15 @@ if ($globalFlashSuccess !== '' || $globalFlashError !== ''):
     </div>
 </div>
 
-<div id="cartToast" role="status" aria-live="polite">
-    <div id="cartToastIcon">
+<div id="cartToast" role="status" aria-live="polite" aria-hidden="true">
+    <div id="cartToastIcon" aria-hidden="true">
         <i class="fa-solid fa-check"></i>
     </div>
-    <div>
-        <div id="cartToastTitle" style="font-weight: 700;">Added to Cart!</div>
-        <div id="cartToastSub" style="font-size: 0.8rem; opacity: .8;">Item successfully added to your shopping cart</div>
+    <div class="cart-toast-copy">
+        <div id="cartToastTitle">Item added to cart!</div>
+        <div id="cartToastSub">Shopping cart updated successfully</div>
     </div>
+    <a id="cartToastAction" href="cart.php" tabindex="-1"><span>View cart</span></a>
 </div>
 
 <script src="../assets/js/form-validation.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/form-validation.js') ?>"></script>
@@ -347,24 +360,29 @@ function showToast(productName, errorMessage) {
     const title = document.getElementById('cartToastTitle');
     const sub = document.getElementById('cartToastSub');
     const icon = document.getElementById('cartToastIcon');
+    const action = document.getElementById('cartToastAction');
     if (toast && title) {
         if (errorMessage) {
             title.textContent = 'Could not add to cart';
             if (sub) sub.textContent = errorMessage;
-            if (icon) { icon.style.background = 'var(--danger)'; icon.style.color = '#fff'; icon.innerHTML = '<i class="fa-solid fa-xmark"></i>'; }
+            if (icon) icon.innerHTML = '<i class="fa-solid fa-xmark"></i>';
         } else {
             title.textContent = productName ? '"' + productName + '" added to cart!' : 'Item added to cart!';
             if (sub) sub.textContent = 'Shopping cart updated successfully';
-            if (icon) { icon.style.background = 'var(--success)'; icon.style.color = '#14210F'; icon.innerHTML = '<i class="fa-solid fa-check"></i>'; }
+            if (icon) icon.innerHTML = '<i class="fa-solid fa-check"></i>';
         }
 
-        toast.style.transform = 'translateY(0)';
-        toast.style.opacity = '1';
+        toast.classList.toggle('is-error', Boolean(errorMessage));
+        toast.classList.toggle('has-action', !errorMessage);
+        toast.classList.add('is-visible');
+        toast.setAttribute('aria-hidden', 'false');
+        if (action) action.tabIndex = errorMessage ? -1 : 0;
 
         clearTimeout(window.cartToastTimer);
         window.cartToastTimer = setTimeout(() => {
-            toast.style.transform = 'translateY(110px)';
-            toast.style.opacity = '0';
+            toast.classList.remove('is-visible', 'has-action');
+            toast.setAttribute('aria-hidden', 'true');
+            if (action) action.tabIndex = -1;
         }, 3000);
     }
 }

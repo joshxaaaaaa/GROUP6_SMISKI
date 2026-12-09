@@ -110,14 +110,14 @@ if ($storedProfilePicture !== '' && strpos($storedProfilePicture, 'assets/upload
     }
 }
 
-require_once __DIR__ . '/includes/header.php';
+$pageTitle = $pageTitle ?? 'Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <div class="container profile-page">
     <div class="page-head profile-page-head">
         <div>
-            <span class="hero-kicker"><i class="fa-solid fa-shield-halved"></i> Account security</span>
-            <h1>Change password</h1>
-            <p>Choose a strong password that you don't use for other websites.</p>
+            <h1>My profile</h1>
+            <p>View your account details and keep your contact and delivery information up to date.</p>
         </div>
     </div>
     <div class="profile-alerts">
@@ -217,13 +217,10 @@ require_once __DIR__ . '/includes/header.php';
                         <?= fieldError($errors, 'confirm_password') ?>
                     </div>
 
-                    <div class="btn-row profile-form-actions">
+                    <div class="btn-row profile-form-actions password-form-actions">
                         <button type="submit" class="btn btn-primary">
                             <i class="fa-solid fa-key"></i> Update password
                         </button>
-                        <a href="profile.php" class="btn btn-secondary">
-                            <i class="fa-solid fa-arrow-left"></i> Back to profile
-                        </a>
                     </div>
                 </form>
             </section>
@@ -231,4 +228,4 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

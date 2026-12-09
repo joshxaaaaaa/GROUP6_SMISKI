@@ -420,6 +420,8 @@ $shippingEstimate = getSmiskiShippingCost($cartPieceCount, $shippingRegionCode);
 $estimatedTotal = $subtotal + ($shippingEstimate ?? 0);
 
 $relatedProducts = [];
+$relatedProductLimit = 4;
+$excludedProductIds = array_map('intval', array_column($cartItems, 'id'));
 $seriesFigureCounts = [];
 $bundledSeries = [];
 foreach ($cartItems as $cartItem) {
@@ -440,8 +442,6 @@ if ($seriesFigureCounts) {
             return !isset($bundledSeries[$seriesKey]);
         }
     ));
-    $excludedProductIds = array_map('intval', array_column($cartItems, 'id'));
-
     if ($prioritySeries) {
         $seriesPlaceholders = implode(',', array_fill(0, count($prioritySeries), '?'));
         $excludedProductSql = $excludedProductIds
@@ -461,7 +461,7 @@ if ($seriesFigureCounts) {
               AND c.name IN ($seriesPlaceholders)
               $excludedProductSql
             ORDER BY CASE c.name " . implode(' ', $seriesOrder) . ' ELSE ' . count($prioritySeries) . ' END, p.id DESC
-            LIMIT 3';
+            LIMIT ' . $relatedProductLimit;
         $relatedParams = array_merge($prioritySeries, $excludedProductIds, $prioritySeries);
         $relatedStmt = getDB()->prepare($relatedSql);
         $relatedStmt->execute($relatedParams);
@@ -469,9 +469,32 @@ if ($seriesFigureCounts) {
     }
 }
 
-if (file_exists('includes/header.php')) {
-    include 'includes/header.php';
+if (count($relatedProducts) < $relatedProductLimit) {
+    $excludedRecommendationIds = $excludedProductIds;
+    foreach ($relatedProducts as $relatedProduct) {
+        $excludedRecommendationIds[] = (int)$relatedProduct['id'];
+    }
+
+    $fallbackExcludeSql = $excludedRecommendationIds
+        ? ' AND p.id NOT IN (' . implode(',', array_fill(0, count($excludedRecommendationIds), '?')) . ')'
+        : '';
+    $fallbackLimit = $relatedProductLimit - count($relatedProducts);
+    $fallbackSql = "
+        SELECT p.id, p.name, p.image, p.price
+        FROM products p
+        WHERE p.status = 'active'
+          AND p.stock_quantity > 0
+          AND p.availability_override IS NULL
+          $fallbackExcludeSql
+        ORDER BY p.id DESC
+        LIMIT " . (int)$fallbackLimit;
+    $fallbackStmt = getDB()->prepare($fallbackSql);
+    $fallbackStmt->execute($excludedRecommendationIds);
+    $relatedProducts = array_merge($relatedProducts, $fallbackStmt->fetchAll(PDO::FETCH_ASSOC));
 }
+
+$pageTitle = $pageTitle ?? 'Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <div class="container cart-page<?= !empty($cartItems) ? ' has-items' : '' ?>">
     <?php if (!empty($cartItems)): ?>
@@ -563,7 +586,7 @@ if (file_exists('includes/header.php')) {
                         </div>
 
                         <div class="ci-qty">
-                            <div class="stepper" role="group" aria-label="Quantity for <?= htmlspecialchars($item['name']) ?>">
+                            <div class="stepper" id="cart-qty-stepper-<?= (int)$item['id'] ?>" role="group" aria-label="Quantity for <?= htmlspecialchars($item['name']) ?>">
                                 <?php if ((int)$item['quantity'] <= 1): ?>
                                     <button type="button" disabled aria-label="Decrease quantity">&minus;</button>
                                 <?php else: ?>
@@ -573,7 +596,7 @@ if (file_exists('includes/header.php')) {
                                     <?= csrfField() ?>
                                     <input type="hidden" name="action" value="update_quantity">
                                     <input type="hidden" name="id" value="<?= (int)$item['id'] ?>">
-                                    <input type="number" class="qty qty-input" name="quantity" value="<?= (int)$item['quantity'] ?>" min="1" max="<?= (int)$item['quantity_limit'] ?>" step="1" required inputmode="numeric" aria-label="Quantity for <?= htmlspecialchars($item['name']) ?>" onchange="this.form.requestSubmit()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.form.requestSubmit();}" onfocus="this.select()" <?= !$item['can_purchase'] ? 'disabled' : '' ?>>
+                                    <input type="number" class="qty qty-input" name="quantity" value="<?= (int)$item['quantity'] ?>" min="1" max="<?= (int)$item['quantity_limit'] ?>" step="1" required inputmode="numeric" aria-label="Quantity for <?= htmlspecialchars($item['name']) ?>" data-error-target="#cart-qty-stepper-<?= (int)$item['id'] ?>" onchange="this.form.requestSubmit()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.form.requestSubmit();}" onfocus="this.select()" <?= !$item['can_purchase'] ? 'disabled' : '' ?>>
                                 </form>
                                 <?php if (!$item['can_purchase'] || (int)$item['quantity'] >= (int)$item['quantity_limit']): ?>
                                     <button type="button" disabled aria-label="Increase quantity">+</button>
@@ -669,8 +692,4 @@ if (file_exists('includes/header.php')) {
     <?php endif; ?>
 </div>
 
-<?php 
-if (file_exists('includes/footer.php')) {
-    include 'includes/footer.php';
-}
-?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

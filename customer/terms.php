@@ -1,14 +1,13 @@
 <?php
 define('POLICY_DOCUMENT_PAGE', true);
 require_once __DIR__ . '/../config/db.php';
+$pageTitle = 'Terms of Service - Project Smiski';
 $policyVersions = require __DIR__ . '/../config/policy_versions.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Terms of Service - Project Smiski</title>
+<?php
+$pageShell = 'policy';
+include __DIR__ . '/includes/header.php';
+?>
     <script>
         (function () { try { if (localStorage.getItem('smiski-theme') === 'glow') { document.documentElement.setAttribute('data-theme', 'glow'); } } catch (e) {} })();
     </script>
@@ -68,4 +67,4 @@ $policyVersions = require __DIR__ . '/../config/policy_versions.php';
     <p>Questions about these terms or an order? Use the Contact Us button on this page to send the Project Smiski team a message.</p>
 </main>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

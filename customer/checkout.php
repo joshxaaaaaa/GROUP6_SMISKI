@@ -421,9 +421,8 @@ foreach ($availableDiscounts as $d) {
 $previewTax = ($subtotal - $previewDiscount) * ($taxRate / 100);
 $previewTotal = ($subtotal - $previewDiscount) + $previewTax + ($shippingCost ?? 0);
 
-if (file_exists('includes/header.php')) {
-    include 'includes/header.php';
-}
+$pageTitle = $pageTitle ?? 'Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <div class="container">
 
@@ -697,7 +696,7 @@ if (file_exists('includes/header.php')) {
                     </div>
 
                     <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top: 1.25rem;">
-                        <i class="fa-solid fa-bag-shopping"></i> Confirm order / Place order
+                        <i class="fa-solid fa-bag-shopping"></i> Place order
                     </button>
                     <a href="cart.php" class="btn btn-ghost btn-block" style="margin-top:.5rem;">
                         <i class="fa-solid fa-arrow-left"></i> Back to cart
@@ -874,8 +873,4 @@ document.addEventListener('DOMContentLoaded', () => {
 </script>
 
 <script src="../assets/js/ph-address.js"></script>
-<?php 
-if (file_exists('includes/footer.php')) {
-    include 'includes/footer.php';
-}
-?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

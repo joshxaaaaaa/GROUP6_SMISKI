@@ -308,8 +308,9 @@ $productStmt = $db->prepare("
 $productStmt->execute($productParams);
 $products = $productStmt->fetchAll();
 
-require_once __DIR__ . '/includes/header.php';
-require_once __DIR__ . '/includes/filter-bar.php';
+$pageTitle = $pageTitle ?? 'Admin Portal - Project Smiski';
+include __DIR__ . '/includes/header.php';
+include __DIR__ . '/includes/filter-bar.php';
 ?>
 <div class="a-head">
     <div>
@@ -741,4 +742,4 @@ document.addEventListener('DOMContentLoaded', function () {
 <?php endif; ?>
 </script>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

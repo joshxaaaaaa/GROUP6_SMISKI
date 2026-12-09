@@ -29,7 +29,8 @@ $currentPage = min($currentPage, $totalPages);
 $reviews = getCustomerReviews($customerId, $pageSize, ($currentPage - 1) * $pageSize);
 $reviewPhotos = getReviewPhotosByReviewIds(array_column($reviews, 'id'));
 
-require_once __DIR__ . '/includes/header.php';
+$pageTitle = $pageTitle ?? 'Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <div class="container narrow">
     <div class="page-head">
@@ -37,7 +38,6 @@ require_once __DIR__ . '/includes/header.php';
             <h1>My reviews</h1>
             <p>View and manage the reviews you have submitted.</p>
         </div>
-        <a href="profile.php" class="btn btn-ghost"><i class="fa-solid fa-arrow-left"></i> Profile</a>
     </div>
 
     <?php if (!$reviews): ?>
@@ -86,4 +86,4 @@ require_once __DIR__ . '/includes/header.php';
         <?= renderPagination($currentPage, $totalPages, [], 'reviews.php') ?>
     <?php endif; ?>
 </div>
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

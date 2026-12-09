@@ -142,7 +142,8 @@ $stmt = $db->prepare($sql);
 $stmt->execute($params);
 $products = $stmt->fetchAll();
 
-require_once __DIR__ . '/includes/header.php';
+$pageTitle = $pageTitle ?? 'Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <div class="container catalog-page">
 
@@ -217,64 +218,8 @@ require_once __DIR__ . '/includes/header.php';
         <?php else: ?>
             <div class="product-grid">
             <?php foreach ($products as $product): ?>
-                <?php
-                    $isBundle = strtolower(trim((string)($product['category_name'] ?? ''))) === 'bundle series'
-                        || preg_match('/\s+Bundle Series$/i', (string)($product['name'] ?? '')) === 1;
-
-                    $availabilityState = smisProductAvailabilityState($product);
-                    $canPurchase = smisProductIsPurchasable($product);
-                    $isImageDimmed = in_array($availabilityState, ['out_of_stock', 'restocking'], true);
-                    $seriesName = $isBundle
-                        ? preg_replace('/\s+Bundle Series$/i', '', (string)$product['name'])
-                        : (string)($product['category_name'] ?? 'General');
-                    $cardTitle = smisProductCardTitle($product, $seriesName, $isBundle);
-                    $bundleFigureCount = 6;
-                    $bundleEachPrice = (float)$product['price'] / $bundleFigureCount;
-                    $bundleSavings = $isBundle ? (float)($product['singles_total'] ?? 0) - (float)$product['price'] : 0;
-                ?>
-                <article class="product-card<?= $isImageDimmed ? ' is-image-dimmed' : '' ?><?= $isBundle ? ' is-bundle' : '' ?>">
-                    <div class="pedestal">
-                        <?php if (!empty($product['image'])): ?>
-                            <img src="../<?= htmlspecialchars($product['image']) ?>" alt="" class="product-img" loading="lazy">
-                        <?php else: ?>
-                            <i class="fa-solid fa-box-open ph-icon" aria-hidden="true"></i>
-                        <?php endif; ?>
-                        <?= renderProductAvailabilityTag($product) ?>
-                    </div>
-                    <?= renderSaveButton($product) ?>
-
-                    <div class="pc-body">
-                        <div class="pc-copy">
-                            <span class="pc-eyebrow"><?= htmlspecialchars($seriesName) ?><?= $isBundle ? ' · 6 figures' : '' ?></span>
-                            <h4><a href="product.php?id=<?= (int)$product['id'] ?>" aria-label="<?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($cardTitle) ?></a></h4>
-                        </div>
-
-                        <div class="pc-bottom">
-                            <div class="pc-price-row">
-                                <div class="pc-pricing">
-                                    <span class="price">₱<?= number_format((float)$product['price'], 2) ?></span>
-                                    <?php if ($isBundle): ?>
-                                        <span class="pc-price-secondary">
-                                            <span class="pc-per-figure">₱<?= number_format($bundleEachPrice, 2) ?> each</span>
-                                            <?php if ($bundleSavings > 0): ?><span class="pc-savings">Save ₱<?= number_format($bundleSavings, 2) ?></span><?php endif; ?>
-                                        </span>
-                                    <?php else: ?>
-                                        <span class="pc-price-secondary pc-price-placeholder" aria-hidden="true">&nbsp;</span>
-                                    <?php endif; ?>
-                                </div>
-                                <?php if (function_exists('isAdminLoggedIn') && isAdminLoggedIn()): ?>
-                                    <button type="button" class="cart-icon-btn" disabled aria-disabled="true" aria-label="Cart disabled in Admin mode">
-                                        <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
-                                    </button>
-                                <?php else: ?>
-                                    <button type="button" class="cart-icon-btn" aria-label="Add <?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?> to cart" <?= !$canPurchase ? 'disabled aria-disabled="true"' : '' ?> onclick='addToCart(<?= (int)$product['id'] ?>, <?= htmlspecialchars(json_encode($product['name']), ENT_QUOTES, 'UTF-8') ?>, this)'>
-                                        <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
-                                    </button>
-                                <?php endif; ?>
-                            </div>
-                        </div>
-                    </div>
-                </article>
+                <?php $productCardOptions = ['saved' => false]; ?>
+                <?php include __DIR__ . '/includes/product-card.php'; ?>
             <?php endforeach; ?>
             </div>
         <?php endif; ?>
@@ -283,4 +228,4 @@ require_once __DIR__ . '/includes/header.php';
 </div>
 
 <script src="../assets/js/product-filters.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/product-filters.js') ?>"></script>
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

@@ -50,7 +50,8 @@ foreach ([
     $teamMembers[] = ['name' => $memberName, 'role' => $memberRole, 'photo' => $photo];
 }
 
-require_once __DIR__ . '/includes/header.php';
+$pageTitle = $pageTitle ?? 'Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <div class="container about-page">
 
@@ -141,4 +142,4 @@ require_once __DIR__ . '/includes/header.php';
     </section>
 </div>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

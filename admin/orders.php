@@ -351,8 +351,9 @@ $ordersStmt = $db->prepare("
 $ordersStmt->execute($orderParams);
 $orders = $ordersStmt->fetchAll();
 
-require_once __DIR__ . '/includes/header.php';
-require_once __DIR__ . '/includes/filter-bar.php';
+$pageTitle = $pageTitle ?? 'Admin Portal - Project Smiski';
+include __DIR__ . '/includes/header.php';
+include __DIR__ . '/includes/filter-bar.php';
 ?>
 <?php
     $orderPill = function ($status) {
@@ -759,5 +760,5 @@ if (isset($_GET['ajax_details'])) {
     exit;
 }
 
-require_once __DIR__ . '/includes/footer.php';
+include __DIR__ . '/includes/footer.php';
 ?>

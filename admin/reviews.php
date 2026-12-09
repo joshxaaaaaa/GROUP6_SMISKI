@@ -211,8 +211,9 @@ $statusPills = [
     'removed' => 'pill-bad',
 ];
 
-require_once __DIR__ . '/includes/header.php';
-require_once __DIR__ . '/includes/filter-bar.php';
+$pageTitle = $pageTitle ?? 'Admin Portal - Project Smiski';
+include __DIR__ . '/includes/header.php';
+include __DIR__ . '/includes/filter-bar.php';
 ?>
 <div class="a-head">
     <div>
@@ -429,4 +430,4 @@ function closeReviewModal() { document.getElementById('reviewModal').style.displ
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeReviewModal(); });
 </script>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

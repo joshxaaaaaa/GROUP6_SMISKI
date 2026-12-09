@@ -127,8 +127,9 @@ $pagerParams = array_filter([
     'to' => $filterTo,
 ], function ($value) { return $value !== ''; });
 
-require_once __DIR__ . '/includes/header.php';
-require_once __DIR__ . '/includes/filter-bar.php';
+$pageTitle = $pageTitle ?? 'Admin Portal - Project Smiski';
+include __DIR__ . '/includes/header.php';
+include __DIR__ . '/includes/filter-bar.php';
 ?>
 <?php
     $actionPill = function ($action) {
@@ -244,5 +245,5 @@ function closeLogModal() {
 </script>
 
 <?php
-require_once __DIR__ . '/includes/footer.php';
+include __DIR__ . '/includes/footer.php';
 ?>

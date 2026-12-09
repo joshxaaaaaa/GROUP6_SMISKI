@@ -1,8 +1,6 @@
 (function () {
     'use strict';
 
-    var toastTimer = null;
-
     function revealActiveTab() {
         var activeTab = document.querySelector('.account-nav .pill.active');
         var row = activeTab ? activeTab.parentNode : null;
@@ -26,6 +24,7 @@
         var titleEl = document.getElementById('cartToastTitle');
         var subEl = document.getElementById('cartToastSub');
         var icon = document.getElementById('cartToastIcon');
+        var action = document.getElementById('cartToastAction');
         if (!toast || !titleEl) {
             return;
         }
@@ -34,17 +33,22 @@
             subEl.textContent = message || '';
         }
         if (icon) {
-            icon.style.background = ok ? 'var(--success)' : 'var(--danger)';
-            icon.style.color = ok ? '#14210F' : '#fff';
             icon.innerHTML = ok ? '<i class="fa-solid fa-heart"></i>' : '<i class="fa-solid fa-xmark"></i>';
         }
-        toast.style.transform = 'translateY(0)';
-        toast.style.opacity = '1';
+        toast.classList.toggle('is-error', !ok);
+        toast.classList.remove('has-action');
+        toast.classList.add('is-visible');
+        toast.setAttribute('aria-hidden', 'false');
+        if (action) {
+            action.tabIndex = -1;
+        }
         clearTimeout(window.cartToastTimer);
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () {
-            toast.style.transform = 'translateY(110px)';
-            toast.style.opacity = '0';
+        window.cartToastTimer = setTimeout(function () {
+            toast.classList.remove('is-visible');
+            toast.setAttribute('aria-hidden', 'true');
+            if (action) {
+                action.tabIndex = -1;
+            }
         }, 3200);
     }
 

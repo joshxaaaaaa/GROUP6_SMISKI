@@ -84,7 +84,8 @@ $lowStockProducts = $db->query("
 
 $catColors = ['#15803d', '#166534', '#22c55e', '#4ade80', '#86efac', '#0284c7', '#6366f1', '#f59e0b'];
 
-require_once __DIR__ . '/includes/header.php';
+$pageTitle = $pageTitle ?? 'Admin Portal - Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <?php
     $orderPill = function ($status) {
@@ -371,4 +372,4 @@ require_once __DIR__ . '/includes/header.php';
     });
 </script>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

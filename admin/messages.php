@@ -127,9 +127,10 @@ if ($messageFilter === 'new') {
 if ($replyOld !== null) {
     $replyOld['is_guest'] = $replyOld['sender_type'] === 'guest';
 }
-require_once __DIR__ . '/includes/filter-bar.php';
+include __DIR__ . '/includes/filter-bar.php';
 
-require_once __DIR__ . '/includes/header.php';
+$pageTitle = $pageTitle ?? 'Admin Portal - Project Smiski';
+include __DIR__ . '/includes/header.php';
 ?>
 <div class="a-head">
     <div>
@@ -355,4 +356,4 @@ document.addEventListener('DOMContentLoaded', function () {
 <?php endif; ?>
 </script>
 
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

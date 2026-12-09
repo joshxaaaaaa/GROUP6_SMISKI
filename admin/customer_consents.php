@@ -54,8 +54,9 @@ if ($consentQ !== '') {
 $displayTimezone = new DateTimeZone('Asia/Manila');
 $utcTimezone = new DateTimeZone('UTC');
 
-require_once __DIR__ . '/includes/header.php';
-require_once __DIR__ . '/includes/filter-bar.php';
+$pageTitle = $pageTitle ?? 'Admin Portal - Project Smiski';
+include __DIR__ . '/includes/header.php';
+include __DIR__ . '/includes/filter-bar.php';
 ?>
 <div class="a-head">
     <div>
@@ -111,4 +112,4 @@ require_once __DIR__ . '/includes/filter-bar.php';
     </div>
 </div>
 </div>
-<?php require_once __DIR__ . '/includes/footer.php'; ?>
+<?php include __DIR__ . '/includes/footer.php'; ?>

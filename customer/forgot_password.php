@@ -87,15 +87,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 ?>
-
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Forgot Password - Project Smiski</title>
+<?php
+$pageShell = 'standalone';
+$pageTitle = 'Forgot Password - Project Smiski';
+include __DIR__ . '/includes/header.php';
+?>
 
     <script>
         (function () {
@@ -208,5 +204,4 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <script src="../assets/js/form-validation.js"></script>
 
-</body>
-</html>
+<?php include __DIR__ . '/includes/footer.php'; ?>

@@ -9,18 +9,15 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 if (!$confirmed) {
+    $pageShell = 'standalone';
+    $pageTitle = 'Log out - Project Smiski';
     $cancelUrl = 'home.php';
     $referer = $_SERVER['HTTP_REFERER'] ?? '';
     if ($referer !== '' && parse_url($referer, PHP_URL_HOST) === ($_SERVER['HTTP_HOST'] ?? '') && strpos($referer, 'logout.php') === false) {
         $cancelUrl = $referer;
     }
     ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Log out - Project Smiski</title>
+<?php include __DIR__ . '/includes/header.php'; ?>
     <script>
         (function () { try { if (localStorage.getItem('smiski-theme') === 'glow') { document.documentElement.setAttribute('data-theme', 'glow'); } } catch (e) {} })();
     </script>
@@ -44,8 +41,7 @@ if (!$confirmed) {
             </form>
         </div>
     </main>
-</body>
-</html>
+<?php include __DIR__ . '/includes/footer.php'; ?>
     <?php
     exit;
 }

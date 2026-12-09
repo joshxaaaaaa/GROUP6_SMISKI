@@ -240,12 +240,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $expiryRemaining = max(0, 300 - max(0, time() - (int)($_SESSION['password_reset_requested_at'] ?? 0)));
 }
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verify Reset Code - Project Smiski</title>
+<?php
+$pageShell = 'standalone';
+$pageTitle = 'Verify Reset Code - Project Smiski';
+include __DIR__ . '/includes/header.php';
+?>
     <script>
         (function () { try { if (localStorage.getItem('smiski-theme') === 'glow') { document.documentElement.setAttribute('data-theme', 'glow'); } } catch (e) {} })();
     </script>
@@ -327,5 +326,4 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </main>
 <script src="../assets/js/form-validation.js"></script>
 <script src="../assets/js/otp-workflow.js"></script>
-</body>
-</html>
+<?php include __DIR__ . '/includes/footer.php'; ?>
