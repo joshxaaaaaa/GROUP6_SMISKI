@@ -513,6 +513,20 @@ tr[hidden] { display: none !important; }
     background: rgba(238, 245, 234, .85);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 8px 24px rgba(45, 76, 45, .1);
 }
+.reviews-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(200px, 1.45fr) repeat(2, minmax(160px, 1fr)) repeat(2, minmax(140px, .8fr));
+}
+.reviews-filter-bar .fb-search { grid-column: 1 / -1; }
+.reviews-filter-bar .fb-search,
+.reviews-filter-bar .fb-field {
+    min-width: 0;
+}
+.reviews-filter-bar .fb-actions:empty { display: none; }
+.reviews-filter-bar .fb-actions:not(:empty) {
+    grid-column: 1 / -1;
+    justify-self: end;
+}
 .admin-filter-status {
     margin: -12px 0 12px 12px;
     color: var(--aq-muted);
@@ -628,6 +642,12 @@ tr[hidden] { display: none !important; }
     .fb-search, .fb-field, .fb-field.fb-wide, .fb-field.fb-date { flex: 1 1 100%; }
     .fb-actions { flex: 1 1 100%; }
     .fb-actions .btn { flex: 1; }
+}
+@media (max-width: 1300px) {
+    .reviews-filter-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+    .reviews-filter-bar { grid-template-columns: minmax(0, 1fr); }
 }
 
 .admin-content .kpi-grid {

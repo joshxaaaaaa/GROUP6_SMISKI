@@ -244,7 +244,7 @@ include __DIR__ . '/includes/filter-bar.php';
     <?php endforeach; ?>
 </div>
 
-<form method="GET" action="reviews.php" data-validate data-no-lock class="filter-bar" role="search" aria-label="Filter reviews">
+<form method="GET" action="reviews.php" data-validate data-no-lock class="filter-bar reviews-filter-bar" role="search" aria-label="Filter reviews">
     <?= adminFilterSearch('filter_q', 'q', $filters['q'], 'Customer, email, product or review text') ?>
     <?= adminFilterSelect('filter_product', 'product', 'Product', array_column($products, 'name', 'id'), $filters['product'], 'All products', true) ?>
     <?= adminFilterSelect('filter_rating', 'rating', 'Rating', [5 => '5 stars', 4 => '4 stars', 3 => '3 stars', 2 => '2 stars', 1 => '1 star'], $filters['rating'], 'All ratings') ?>
