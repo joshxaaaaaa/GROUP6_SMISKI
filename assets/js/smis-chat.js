@@ -14,6 +14,7 @@
     var input = document.getElementById('smisInput');
     var sendBtn = document.getElementById('smisSend');
     var chips = document.getElementById('smisChips');
+    var chipsToggle = document.getElementById('smisChipsToggle');
     var counter = document.getElementById('smisCounter');
     var handoff = document.getElementById('smisHandoff');
     var handoffNote = document.getElementById('smisHandoffNote');
@@ -124,16 +125,25 @@
             body.appendChild(name);
             body.appendChild(price);
             body.appendChild(stock);
+            var actions = document.createElement('div');
+            actions.className = 'smis-card-actions';
+            var view = document.createElement('a');
+            view.className = 'smis-card-view';
+            view.href = href;
+            view.textContent = 'View';
+            view.setAttribute('aria-label', 'View ' + c.name);
+            actions.appendChild(view);
             if (c.in_stock && typeof window.addToCart === 'function' && !document.querySelector('.cart-btn-link.is-off')) {
                 var add = document.createElement('button');
                 add.type = 'button';
                 add.className = 'smis-card-add';
                 add.innerHTML = '<i class="fa-solid fa-cart-plus" aria-hidden="true"></i> ';
-                add.appendChild(document.createTextNode('Add to cart'));
-                add.setAttribute('aria-label', 'Add ' + c.name + ' to cart');
-                add.addEventListener('click', function () { window.addToCart(id, c.name); });
-                body.appendChild(add);
+                add.appendChild(document.createTextNode(c.pre_order ? 'Pre-order' : 'Add'));
+                add.setAttribute('aria-label', (c.pre_order ? 'Pre-order ' : 'Add ') + c.name + ' to cart');
+                add.addEventListener('click', function () { window.addToCart(id, c.name, add); });
+                actions.appendChild(add);
             }
+            body.appendChild(actions);
             card.appendChild(body);
             row.appendChild(card);
         });
@@ -147,13 +157,66 @@
         var wrap = document.createElement('div');
         wrap.className = 'smis-links';
         links.forEach(function (l) {
-            if (!l || !Object.prototype.hasOwnProperty.call(ALLOWED_LINKS, l.href)) return;
+            if (!l || !allowedLink(l.href)) return;
             var a = document.createElement('a');
             a.href = l.href;
             a.textContent = l.label;
             wrap.appendChild(a);
         });
         if (wrap.childNodes.length) { log.appendChild(wrap); scrollDown(); }
+    }
+
+    function allowedLink(href) {
+        return typeof href === 'string' && (Object.prototype.hasOwnProperty.call(ALLOWED_LINKS, href)
+            || /^orders\.php\?order_number=[A-Z0-9-]{3,50}$/.test(href));
+    }
+
+    function addActions(actions) {
+        if (!actions || actions.indexOf('handoff') === -1) return;
+        var wrap = document.createElement('div');
+        wrap.className = 'smis-links';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'smis-action-btn';
+        btn.innerHTML = '<i class="fa-solid fa-headset" aria-hidden="true"></i> ';
+        btn.appendChild(document.createTextNode('Talk to a person'));
+        btn.addEventListener('click', openHandoff);
+        wrap.appendChild(btn);
+        log.appendChild(wrap);
+        scrollDown();
+    }
+
+    function clearSuggestions() {
+        Array.prototype.forEach.call(log.querySelectorAll('.smis-suggest'), function (el) { el.remove(); });
+    }
+
+    function addSuggestions(list) {
+        clearSuggestions();
+        if (!list || !list.length) return;
+        var wrap = document.createElement('div');
+        wrap.className = 'smis-suggest';
+        wrap.setAttribute('role', 'group');
+        wrap.setAttribute('aria-label', 'Suggested questions');
+        list.slice(0, 3).forEach(function (s) {
+            if (!s || typeof s.label !== 'string' || typeof s.ask !== 'string') return;
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'smis-chip';
+            b.setAttribute('data-ask', s.ask);
+            b.textContent = s.label;
+            wrap.appendChild(b);
+        });
+        if (wrap.childNodes.length) { log.appendChild(wrap); scrollDown(); }
+    }
+
+    function setChips(visible) {
+        chips.hidden = !visible;
+        if (chipsToggle) {
+            chipsToggle.setAttribute('aria-expanded', visible ? 'true' : 'false');
+            chipsToggle.setAttribute('aria-label', visible ? 'Hide quick questions' : 'Show quick questions');
+            chipsToggle.title = visible ? 'Hide quick questions' : 'Quick questions';
+            chipsToggle.classList.toggle('is-on', visible);
+        }
     }
 
     function showTyping() {
@@ -246,7 +309,7 @@
                 if (m.role === 'user') addMessage('user', m.text);
                 else addMessage(m.error ? 'error' : 'bot', m.text);
             });
-            if (data.messages && data.messages.length) chips.hidden = true;
+            if (data.messages && data.messages.length) setChips(false);
         });
     }
 
@@ -263,7 +326,8 @@
             addError('Please keep your message under ' + maxLen + ' characters.');
             return;
         }
-        chips.hidden = true;
+        setChips(false);
+        clearSuggestions();
         if (!isRetry) addMessage('user', text);
         setBusy(true);
         var typing = showTyping();
@@ -275,6 +339,8 @@
                 try {
                     addCards(data.reply.cards);
                     addLinks(data.reply.links);
+                    addActions(data.reply.actions);
+                    addSuggestions(data.reply.suggestions);
                 } catch (e) {}
             } else if (!handleSpecial(data)) {
                 addError(data.message || 'SMIS did not answer. Please try again.', text);
@@ -315,7 +381,7 @@
             if (!data.success) { if (!handleSpecial(data)) addError(data.message); return; }
             log.textContent = '';
             handoff.hidden = true;
-            chips.hidden = false;
+            setChips(true);
             addMessage('bot', GREETING);
             input.focus();
         });
@@ -350,8 +416,15 @@
         var chip = e.target.closest('[data-ask]');
         if (chip) send(chip.getAttribute('data-ask'));
     });
+    log.addEventListener('click', function (e) {
+        var chip = e.target.closest('.smis-suggest [data-ask]');
+        if (chip) send(chip.getAttribute('data-ask'));
+    });
+    if (chipsToggle) {
+        chipsToggle.addEventListener('click', function () { setChips(chips.hidden); });
+    }
 
-    document.getElementById('smisPerson').addEventListener('click', function () {
+    function openHandoff() {
         if (!signedIn) {
             if (typeof window.openContactPane === 'function') {
                 close();
@@ -363,7 +436,8 @@
         }
         handoff.hidden = false;
         handoffNote.focus();
-    });
+    }
+    document.getElementById('smisPerson').addEventListener('click', openHandoff);
     document.getElementById('smisHandoffCancel').addEventListener('click', function () {
         handoff.hidden = true;
         input.focus();
@@ -384,6 +458,8 @@
             }
         });
     });
+
+    setChips(!chips.hidden);
 
     try {
         if (sessionStorage.getItem(STORE_KEY) === '1') open(false);

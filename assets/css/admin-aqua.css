@@ -704,3 +704,11 @@ a.pager-link:hover { background: #e8f2e0; }
 .smis-h { font-size: 1.05rem; margin-bottom: 8px; color: var(--aq-ink); }
 .smis-steps { margin: 0 0 8px 20px; padding: 0; color: var(--aq-muted); line-height: 1.7; }
 .smis-key-alert a { font-weight: 700; text-decoration: underline; }
+
+/* New-item dots (orders, reviews, messages received since the admin's last visit) */
+.new-dot { display: inline-block; flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: #E0322B; box-shadow: 0 0 0 2px #fff; vertical-align: middle; }
+.sidebar-nav-item .new-dot { position: relative; margin-left: 6px; }
+.sidebar-nav-item .new-dot + .nav-count { margin-left: 8px; }
+.sidebar-toggle-btn { position: relative; }
+.sidebar-toggle-btn > .new-dot { position: absolute; top: 4px; right: 4px; }
+.cell-new { display: inline-flex; align-items: center; gap: 6px; }

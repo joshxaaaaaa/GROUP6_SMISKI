@@ -549,7 +549,7 @@ include __DIR__ . '/includes/header.php';
                         </div>
                         <div class="field">
                             <label for="card_number_input">Card number</label>
-                            <input type="text" name="card_number" id="card_number_input" data-required-when-shown maxlength="19" pattern="(?:[0-9] ?){12,18}[0-9]" data-msg-pattern="Please enter a valid card number (13 to 19 digits)." placeholder="4532 •••• •••• 8901" class="input<?= invalidClass($errors, 'card_number') ?>"<?= invalidAttr($errors, 'card_number') ?> style="letter-spacing:1px;" inputmode="numeric" autocomplete="cc-number">
+                            <input type="text" name="card_number" id="card_number_input" data-required-when-shown maxlength="23" pattern="(?:[0-9] ?){12,18}[0-9]" data-msg-pattern="Please enter a valid card number (13 to 19 digits)." placeholder="4532 •••• •••• 8901" class="input<?= invalidClass($errors, 'card_number') ?>"<?= invalidAttr($errors, 'card_number') ?> style="letter-spacing:1px;" inputmode="numeric" autocomplete="cc-number">
                             <?= fieldError($errors, 'card_number') ?>
                         </div>
                         <div class="field-row">
@@ -816,7 +816,7 @@ const cardNumInput = document.getElementById('card_number_input');
 if (cardNumInput) {
     cardNumInput.addEventListener('input', function (e) {
         let val = e.target.value.replace(/\D/g, '');
-        val = val.substring(0, 16);
+        val = val.substring(0, 19);
         e.target.value = val.replace(/(.{4})/g, '$1 ').trim();
     });
 }

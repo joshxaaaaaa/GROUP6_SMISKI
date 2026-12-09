@@ -68,15 +68,26 @@ html[data-theme="glow"] .smis-panel { border-color: rgba(126,217,87,.35); box-sh
 .smis-card-price { font: 700 .9rem var(--font-display); }
 .smis-card-stock { font-size: .72rem; color: var(--ok-fg); }
 .smis-card-stock.is-out { color: var(--bad-fg); }
-.smis-card-add { margin-top: auto; padding: .35rem .5rem; border: 1px solid var(--line-strong); border-radius: var(--r-pill); background: var(--surface); color: var(--ink); font-size: .74rem; font-weight: 600; cursor: pointer; }
-.smis-card-add:hover { border-color: var(--glow-deep); color: var(--glow-deep); }
+.smis-card-actions { margin-top: auto; padding-top: .3rem; display: flex; gap: .3rem; }
+.smis-card-view, .smis-card-add { flex: 1; min-height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: .25rem; padding: .3rem .4rem; border-radius: var(--r-pill); font-size: .74rem; font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.smis-card-view { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+.smis-card-view:hover { border-color: var(--glow-deep); color: var(--glow-deep); }
+.smis-card-add { border: 1px solid transparent; background: var(--glow); color: #14210F; }
+.smis-card-add:hover { background: var(--glow-2); }
+.smis-card-add:disabled { opacity: .7; cursor: wait; }
+.smis-card-add.is-success { background: var(--ok-bg); color: var(--ok-fg); }
+.smis-card-view:focus-visible, .smis-card-add:focus-visible, .smis-action-btn:focus-visible { outline: none; box-shadow: var(--ring); }
 .smis-links { align-self: flex-start; display: flex; flex-wrap: wrap; gap: .4rem; }
 .smis-links a { padding: .3rem .7rem; border-radius: var(--r-pill); background: var(--ok-bg); color: var(--ok-fg); font-size: .78rem; font-weight: 600; text-decoration: none; }
+.smis-action-btn { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem .8rem; border: 1px solid var(--glow-deep); border-radius: var(--r-pill); background: var(--surface); color: var(--glow-deep); font-size: .78rem; font-weight: 600; cursor: pointer; }
+.smis-action-btn:hover { background: var(--ok-bg); }
+.smis-suggest { align-self: flex-start; display: flex; flex-wrap: wrap; gap: .35rem; }
 
-.smis-chips { display: flex; flex-wrap: wrap; gap: .4rem; padding: .6rem 1rem 0; background: var(--surface); border-top: 1px solid var(--line); }
+.smis-chips { display: flex; flex-wrap: nowrap; gap: .4rem; overflow-x: auto; padding: .6rem 1rem .1rem; background: var(--surface); border-top: 1px solid var(--line); scrollbar-width: thin; }
 .smis-chips[hidden] { display: none; }
 .smis-chip { flex: 0 0 auto; padding: .35rem .75rem; border: 1px solid var(--line-strong); border-radius: var(--r-pill); background: var(--surface); color: var(--ink-soft); font-size: .78rem; cursor: pointer; white-space: nowrap; }
 .smis-chip:hover { border-color: var(--glow-deep); color: var(--ink); }
+.smis-icon-btn.is-on { color: var(--glow-deep); }
 
 .smis-handoff { padding: .7rem 1rem 0; background: var(--surface); display: flex; flex-direction: column; gap: .4rem; }
 .smis-handoff[hidden] { display: none; }

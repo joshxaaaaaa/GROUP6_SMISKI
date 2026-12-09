@@ -71,6 +71,8 @@ $navAttrs = function (string $class, array $pages) use ($current_page) {
 $accountPages = ['profile.php', 'change_password.php', 'saved.php', 'orders.php', 'reviews.php', 'messages.php'];
 $accountActive = in_array($current_page, $accountPages, true);
 $navProfilePicture = null;
+$navUnreadReplies = ($isSignedIn && !$isAdminView && isCustomerLoggedIn()) ? count(customerUnreadReplyIds((int)$_SESSION['user_id'])) : 0;
+$navUnreadLabel = $navUnreadReplies === 1 ? '1 new reply in My Messages' : $navUnreadReplies . ' new replies in My Messages';
 if ($isSignedIn && !$isAdminView) {
     try {
         $navProfileStmt = getDB()->prepare("SELECT profile_picture FROM users WHERE id = ? AND role = 'customer'");
@@ -135,6 +137,7 @@ if ($isSignedIn && !$isAdminView) {
                     <?php endif; ?>
                     <span class="nav-account-label">My Profile</span>
                     <i class="fa-solid fa-chevron-down nav-account-caret" aria-hidden="true"></i>
+                    <?php if ($navUnreadReplies): ?><?= newItemDot($navUnreadLabel) ?><?php endif; ?>
                 </button>
                 <div class="nav-account-menu" id="navAccountMenu" hidden>
                     <div class="nav-account-head">
@@ -159,7 +162,7 @@ if ($isSignedIn && !$isAdminView) {
                         <?php if (isCustomerLoggedIn() && !$isAdminView): ?>
                             <a href="reviews.php" <?= $navAttrs('nav-account-item', ['reviews.php']) ?>><i class="fa-solid fa-star" aria-hidden="true"></i> My Reviews</a>
                         <?php endif; ?>
-                        <a href="messages.php" <?= $navAttrs('nav-account-item', ['messages.php']) ?>><i class="fa-solid fa-comments" aria-hidden="true"></i> My Messages</a>
+                        <a href="messages.php" <?= $navAttrs('nav-account-item', ['messages.php']) ?>><i class="fa-solid fa-comments" aria-hidden="true"></i> My Messages<?php if ($navUnreadReplies): ?> <?= newItemDot($navUnreadLabel) ?><?php endif; ?></a>
                         <?php if ($isSignedIn): ?>
                             <span class="nav-account-sep" aria-hidden="true"></span>
                             <a href="logout.php" class="nav-account-item" onclick="closeNavAccount(false); return openLogoutConfirm(event)"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Logout</a>
@@ -181,7 +184,7 @@ if ($isSignedIn && !$isAdminView) {
                 <a href="register.php" <?= $navAttrs('btn btn-dark btn-sm nav-auth nav-signup', ['register.php']) ?>>Sign Up</a>
             <?php endif; ?>
 
-            <button type="button" class="nav-burger" id="navBurger" aria-label="Open menu" aria-controls="navDrawer" aria-expanded="false"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
+            <button type="button" class="nav-burger" id="navBurger" aria-label="Open menu" aria-controls="navDrawer" aria-expanded="false"><i class="fa-solid fa-bars" aria-hidden="true"></i><?php if ($navUnreadReplies): ?><?= newItemDot($navUnreadLabel) ?><?php endif; ?></button>
         </div>
     </div>
 </header>
@@ -206,7 +209,7 @@ if ($isSignedIn && !$isAdminView) {
             <a href="saved.php" <?= $navAttrs('nav-link drawer-extra', ['saved.php']) ?>><i class="fa-solid fa-heart" aria-hidden="true"></i> Saved List</a>
         <?php endif; ?>
         <a href="orders.php" <?= $navAttrs('nav-link drawer-extra', ['orders.php']) ?>><i class="fa-solid fa-receipt" aria-hidden="true"></i> Track Orders</a>
-        <a href="messages.php" <?= $navAttrs('nav-link drawer-extra', ['messages.php']) ?>><i class="fa-solid fa-comments" aria-hidden="true"></i> My Messages</a>
+        <a href="messages.php" <?= $navAttrs('nav-link drawer-extra', ['messages.php']) ?>><i class="fa-solid fa-comments" aria-hidden="true"></i> My Messages<?php if ($navUnreadReplies): ?> <?= newItemDot($navUnreadLabel) ?><?php endif; ?></a>
     </nav>
 
     <div class="drawer-theme">

@@ -1124,3 +1124,10 @@ html[data-theme="glow"] .save-btn-text.is-saved { color: var(--glow-2); backgrou
     .save-btn-icon:hover { transform: none; }
     .saved-item.is-removing { transition: none; }
 }
+
+/* New-item dot (unread support replies) */
+.new-dot { display: inline-block; flex: 0 0 auto; width: .6rem; height: .6rem; border-radius: 50%; background: #E0322B; box-shadow: 0 0 0 2px var(--surface, #fff); vertical-align: middle; }
+.nav-burger { position: relative; }
+.nav-account > .new-dot, .nav-burger > .new-dot { position: absolute; top: 5px; right: 6px; z-index: 2; }
+.nav-account-item .new-dot, .drawer-links .new-dot { margin-left: auto; }
+.sp-subject .new-dot { margin: -.1rem .3rem 0 0; }

@@ -58,10 +58,17 @@ foreach ($adminNavQueries as $adminNavKey => $adminNavSql) {
         $adminNavCounts[$adminNavKey] = 0;
     }
 }
-$adminNavItem = function ($file, $icon, $label, $countKey = null) use ($adminCurrentPage, $adminNavCounts, $adminNavTitles) {
+$adminNewCounts = adminNewCounts((int)$_SESSION['user_id']);
+$adminNewLabels = ['orders' => 'new order', 'reviews' => 'new review', 'messages' => 'new message'];
+$adminHasNew = array_sum($adminNewCounts) > 0;
+$adminNavItem = function ($file, $icon, $label, $countKey = null) use ($adminCurrentPage, $adminNavCounts, $adminNavTitles, $adminNewCounts, $adminNewLabels) {
     $isCurrent = $adminCurrentPage === $file;
     $html = '<a href="' . $file . '" class="sidebar-nav-item' . ($isCurrent ? ' active' : '') . '"' . ($isCurrent ? ' aria-current="page"' : '') . '>';
     $html .= '<i class="fa-solid ' . $icon . '" aria-hidden="true"></i> <span class="nav-label">' . $label . '</span>';
+    $newCount = $countKey !== null ? (int)($adminNewCounts[$countKey] ?? 0) : 0;
+    if ($newCount > 0) {
+        $html .= newItemDot($newCount . ' ' . $adminNewLabels[$countKey] . ($newCount === 1 ? '' : 's') . ' since your last visit');
+    }
     if ($countKey !== null && ($adminNavCounts[$countKey] ?? 0) > 0) {
         $count = (int)$adminNavCounts[$countKey];
         $html .= '<span class="nav-count" title="' . htmlspecialchars($adminNavTitles[$countKey]) . '"><span class="sr-only">' . htmlspecialchars($adminNavTitles[$countKey]) . ': </span>' . ($count > 99 ? '99+' : $count) . '</span>';
@@ -145,6 +152,7 @@ $adminNavItem = function ($file, $icon, $label, $countKey = null) use ($adminCur
             <div class="topbar-left">
                 <button type="button" class="sidebar-toggle-btn" onclick="toggleSidebar()" title="Menu" aria-label="Open menu" aria-controls="adminSidebar" aria-expanded="false">
                     <i class="fa-solid fa-bars"></i>
+                    <?php if ($adminHasNew): ?><?= newItemDot('New orders, reviews or messages') ?><?php endif; ?>
                 </button>
                 <div class="topbar-page-title">
                     <h2>

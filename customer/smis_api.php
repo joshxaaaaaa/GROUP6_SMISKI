@@ -116,7 +116,13 @@ try {
 
     jsonResponse(200, [
         'success' => true,
-        'reply' => ['text' => $reply['text'], 'cards' => $reply['cards'], 'links' => $reply['links']],
+        'reply' => [
+            'text' => $reply['text'],
+            'cards' => $reply['cards'],
+            'links' => $reply['links'],
+            'actions' => $reply['actions'] ?? [],
+            'suggestions' => $reply['suggestions'] ?? [],
+        ],
     ]);
 } catch (Throwable $e) {
     logAppError('SMIS endpoint failed', $e);

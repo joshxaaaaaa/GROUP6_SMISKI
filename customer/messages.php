@@ -106,6 +106,14 @@ $statusMeta = [
     'closed' => ['Closed', 'fa-lock'],
 ];
 
+$unreadTicketIds = [];
+if ($isLoggedIn && $myMessages && isCustomerLoggedIn() && !isAdminLoggedIn()) {
+    $unreadTicketIds = array_flip(customerUnreadReplyIds($userId));
+    if ($unreadTicketIds) {
+        markCustomerRepliesSeen($userId);
+    }
+}
+
 $pageTitle = $pageTitle ?? 'Project Smiski';
 include __DIR__ . '/includes/header.php';
 ?>
@@ -181,7 +189,7 @@ include __DIR__ . '/includes/header.php';
                     <h2 class="sp-ticket-title">
                         <button type="button" class="sp-ticket-head" aria-expanded="<?= $isOpen ? 'true' : 'false' ?>" aria-controls="spBody-<?= $ticketId ?>">
                             <span class="sp-ticket-main">
-                                <span class="sp-subject"><?= htmlspecialchars($m['subject']) ?></span>
+                                <span class="sp-subject"><?php if (isset($unreadTicketIds[$ticketId])): ?><?= newItemDot('New reply') ?> <?php endif; ?><?= htmlspecialchars($m['subject']) ?></span>
                                 <span class="sp-meta">Ticket #<?= $ticketId ?> &middot; <?= htmlspecialchars(date('M j, Y', strtotime($m['created_at']))) ?></span>
                                 <span class="sp-preview"><?= htmlspecialchars($preview) ?></span>
                             </span>

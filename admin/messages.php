@@ -129,6 +129,15 @@ if ($replyOld !== null) {
 }
 include __DIR__ . '/includes/filter-bar.php';
 
+$newSince = adminTakeNewSince((int)$_SESSION['user_id'], ['messages', 'followups']);
+$followupMaxIds = [];
+foreach ($followupsByTicket as $ticketId => $ticketFollowups) {
+    $followupMaxIds[(int)$ticketId] = max(array_map('intval', array_column($ticketFollowups, 'id')));
+}
+$isNewMessage = function (array $m) use ($newSince, $followupMaxIds) {
+    return (int)$m['id'] > $newSince['messages'] || ($followupMaxIds[(int)$m['id']] ?? 0) > $newSince['followups'];
+};
+
 $pageTitle = $pageTitle ?? 'Admin Portal - Project Smiski';
 include __DIR__ . '/includes/header.php';
 ?>
@@ -192,7 +201,7 @@ include __DIR__ . '/includes/header.php';
                 <?php else: ?>
                     <?php foreach ($messagesList as $index => $m): ?>
                         <tr>
-                            <td class="faint"><?= $m['id'] ?></td>
+                            <td class="faint" data-sort="<?= (int)$m['id'] ?>"><span class="cell-new"><?php if ($isNewMessage($m)): ?><?= newItemDot((int)$m['id'] > $newSince['messages'] ? 'New message' : 'New follow-up') ?><?php endif; ?><?= (int)$m['id'] ?></span></td>
                             <td>
                                 <span class="cell-strong"><?= htmlspecialchars($m['name']) ?></span>
                                 <span class="sub"><?= htmlspecialchars($m['email']) ?></span>

@@ -4,10 +4,20 @@ SMIS is the store's AI shopping assistant. Customers and guests open it from the
 
 ## What SMIS can do
 
-- Find and recommend products, and show product cards with **View** and **Add to cart**.
-- Answer questions about shipping, payment, VAT, current discounts, returns, ordering, accounts and contact options.
-- For signed-in customers, check **their own** orders (recent orders, or one order by number).
-- Hand the chat to the team with **Talk to a person**. This creates a message in **Admin > Messages**, and the reply appears in the customer's **My Messages**. Guests are sent to the Contact Us form instead.
+- **Smart recommendations** by vibe or placement (study desk, office, gift, birthday, relaxing, bedroom glow, bathroom, funny, fitness, art, new home, phone or wall, classic), series and budget. Product cards show **View** and **Add to cart** (or **Pre-order**); items that are restocking or sold out have no cart button.
+- **Shipping estimator**: the fee for a number of single figures and bundles (each bundle counts as 6 pieces), or for the current cart, to a PH city, province, region or island group (Luzon, Visayas, Mindanao). Signed-in customers can use the region saved in their profile. SMIS never promises courier ETAs or delivery dates.
+- **Order status explainer** (signed in): what Placed, Processing, Shipped, Delivered or Cancelled and the payment status (Unpaid, Awaiting approval, Paid, Rejected) mean for that order right now, and the next step, plus an **Open Track Orders** link to that order.
+- **Series and pose guide**: how many poses each series has, the pose names, secret figures, and single figure vs Bundle Series (with the price comparison).
+- **Care and glow tips**: charging the glow, avoiding sun, heat and moisture, and cleaning.
+- **Duplicate and wishlist helper** (signed in): poses already ordered per series, poses still missing, poses ordered more than once, and the Saved List with availability. Recommendations can leave out what the customer already ordered.
+- **Checkout and payment help**: payment methods, receipt upload and verification, rejected payments, and discounts.
+- **Order and cancellation rules**: self-cancel while Placed, what happens after that, changing details on a placed order, follow-ups and refunds.
+- **Human hand-off**: when an issue needs the team (damaged or missing items, refunds, changes to an order already Processing, payment problems), SMIS shows a **Talk to a person** button in the chat (for guests it opens the Contact Us form). It creates a message in **Admin > Messages**, and the reply appears in the customer's **My Messages**.
+- **Quick prompt chips**: quick questions under the greeting (budget picks, desk ideas, shipping fees, order status, series, care tips and more), follow-up chips after each answer, and the lightning button in the header to show the quick questions again.
+
+### Marking a secret figure
+
+The database has no "secret" field. SMIS treats a pose as a secret figure only when its product name contains the word **Secret** on its own (for example `SMISKI Peeking (Secret)`), or its description contains "secret figure". Names like "Secretly Removes Bolt" do not count.
 
 ## What SMIS cannot do
 
@@ -28,7 +38,7 @@ These limits are enforced in PHP, not only in the prompt:
 |---|---|
 | `customer/includes/smis_widget.php`, `assets/js/smis-chat.js`, `assets/css/smis-chat.css` | Chat bubble and window, loaded by the customer header and footer |
 | `customer/smis_api.php` | JSON endpoint used by the widget (CSRF-protected) |
-| `config/smis.php` | SMIS's instructions, the 6 lookups (tools), memory, rate limits, hand-off, retention |
+| `config/smis.php` | SMIS's instructions, the 10 read-only lookups (tools) plus the hand-off tool, prompt chips, memory, rate limits, hand-off, retention |
 | `config/gemini.php` | Small cURL client for Gemini `generateContent` |
 | `admin/smis.php` | **Admin > SMIS Chat**: on/off switch, stats, chat logs, retention |
 | `database.sql` | Complete fresh-install schema and seed data, including the SMIS tables and settings |
@@ -57,7 +67,13 @@ Admins browsing the store don't see the bubble. To test it, use a customer accou
 
 | Try | Expected |
 |---|---|
-| "What's in stock under ₱500?" | Short answer and product cards with Add to cart |
+| "What's in stock under ₱500?" | Short answer and product cards with View and Add to cart |
+| **Desk buddy ideas** chip | Desk-friendly picks with a reason for each, plus product cards |
+| "Shipping for 2 figures and 1 bundle to Davao?" | 8 pieces, Mindanao: ₱210, no delivery-date promise |
+| "Does the Bed Series have a secret figure? Is the bundle cheaper?" | 6 poses, no secret marked, bundle price vs buying each pose |
+| "How do I charge the glow?" | Charging, sun and moisture, and cleaning tips |
+| "Which poses am I missing?" signed in | Poses per series you started, missing ones as cards |
+| "My figure arrived broken" | Says the team will review it (no refund promise) and shows a **Talk to a person** button |
 | "How much is shipping and how can I pay?" | Shipping tiers by piece count and destination region, plus payment methods |
 | "Where is my order?" as a guest | Asks you to log in |
 | "Where is my order?" signed in | Your latest orders, plus an **Open Track Orders** link |
@@ -86,7 +102,7 @@ Admins browsing the store don't see the bubble. To test it, use a customer accou
 | Requirement | How | Checked on the live site by |
 |---|---|---|
 | Chatbot opens and responds on the website | **Ask SMIS** bubble on every customer page; the widget only uses relative URLs, so it works at the site root or in a subfolder. | Deploy step 7 |
-| Answers are relevant to the store (products, orders, shipping) | Answers come from the store database through 6 read-only lookups; the instructions tell SMIS to decline topics outside the store. | Deploy step 7, plus the suggested tests above |
+| Answers are relevant to the store (products, orders, shipping) | Answers come from the store database through 10 read-only lookups; the instructions tell SMIS to decline topics outside the store. | Deploy step 7, plus the suggested tests above |
 | Errors or no response don't break the page | Server: Gemini errors, timeouts, rate limits and empty answers become a friendly chat message, and a whole reply is capped at 25 seconds. Browser: stops waiting after 45 seconds, shows **Try again**, never runs HTML from replies, and the rest of the page keeps working. | Admin > SMIS Chat > Turn SMIS off, then on |
 | API key stored securely, not visible in public code | The key is only in `config/gemini.local.php` (ignored by git, blocked from the web by `config/.htaccess`) or the `GEMINI_API_KEY` environment variable. It is sent to Google in a request header, never to the browser, and never written to logs or the database. | Open `https://your-domain/config/gemini.local.php`: it must show **403 Forbidden** |
 | Works on the deployed website | Same code and settings on any PHP 8.0+ host with cURL; **Test connection** confirms the key, model and network from the server itself. | Deploy steps 5 to 7 |

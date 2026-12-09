@@ -211,6 +211,8 @@ $statusPills = [
     'removed' => 'pill-bad',
 ];
 
+$newSince = adminTakeNewSince((int)$_SESSION['user_id'], ['reviews']);
+
 $pageTitle = $pageTitle ?? 'Admin Portal - Project Smiski';
 include __DIR__ . '/includes/header.php';
 include __DIR__ . '/includes/filter-bar.php';
@@ -310,7 +312,7 @@ include __DIR__ . '/includes/filter-bar.php';
                             ];
                         ?>
                         <tr>
-                            <td class="faint"><?= (int)$r['id'] ?></td>
+                            <td class="faint" data-sort="<?= (int)$r['id'] ?>"><span class="cell-new"><?php if ((int)$r['id'] > $newSince['reviews']): ?><?= newItemDot('New review') ?><?php endif; ?><?= (int)$r['id'] ?></span></td>
                             <td>
                                 <div class="cell-strong"><?= htmlspecialchars($r['customer_name']) ?></div>
                                 <div class="faint" style="font-size: .78rem;"><?= htmlspecialchars($r['customer_email']) ?></div>

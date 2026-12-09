@@ -14,17 +14,17 @@ $smisSignedIn = smisCurrentUserId() !== null;
                 <h2 id="smisTitle">SMIS</h2>
                 <p>Smiski shopping assistant <span class="smis-ai-tag">AI</span></p>
             </div>
+            <button type="button" class="smis-icon-btn" id="smisChipsToggle" title="Quick questions" aria-label="Show quick questions" aria-controls="smisChips" aria-expanded="true"><i class="fa-solid fa-bolt" aria-hidden="true"></i></button>
             <button type="button" class="smis-icon-btn" id="smisReset" title="Start a new chat" aria-label="Start a new chat"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
             <button type="button" class="smis-icon-btn" id="smisClose" title="Close chat" aria-label="Close chat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </header>
 
         <div class="smis-log" id="smisLog" role="log" aria-live="polite" aria-relevant="additions" tabindex="0" aria-label="Chat messages"></div>
 
-        <div class="smis-chips" id="smisChips">
-            <button type="button" class="smis-chip" data-ask="What's in stock under ₱500?">In stock under ₱500</button>
-            <button type="button" class="smis-chip" data-ask="Can you suggest a Smiski gift?">Gift ideas</button>
-            <button type="button" class="smis-chip" data-ask="How much is shipping and how can I pay?">Shipping &amp; payment</button>
-            <button type="button" class="smis-chip" data-ask="Where is my latest order?">Where's my order?</button>
+        <div class="smis-chips" id="smisChips" role="group" aria-label="Quick questions">
+            <?php foreach (smisStarterChips($smisSignedIn) as $chip): ?>
+            <button type="button" class="smis-chip" data-ask="<?= htmlspecialchars($chip['ask'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($chip['label'], ENT_QUOTES, 'UTF-8') ?></button>
+            <?php endforeach; ?>
         </div>
 
         <form class="smis-handoff" id="smisHandoff" hidden>

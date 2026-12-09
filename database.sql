@@ -199,6 +199,7 @@ CREATE TABLE contact_messages (
     is_read TINYINT(1) DEFAULT 0,
     admin_reply TEXT NULL,
     replied_at DATETIME NULL,
+    reply_seen_at DATETIME NULL,
     reply_emailed_at DATETIME NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_is_read (is_read),
@@ -297,6 +298,15 @@ CREATE TABLE smis_messages (
     INDEX idx_smis_msg_created (created_at),
     INDEX idx_smis_msg_ip (ip_address, created_at),
     CONSTRAINT fk_smis_msg_conv FOREIGN KEY (conversation_id) REFERENCES smis_conversations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE admin_seen_markers (
+    admin_id INT NOT NULL,
+    section VARCHAR(20) NOT NULL,
+    last_seen_id INT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (admin_id, section),
+    FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO users (full_name, email, password, phone, role, status) VALUES

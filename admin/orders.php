@@ -323,7 +323,27 @@ $orderStatusOptions = ['pending' => 'Pending', 'processing' => 'Processing', 'sh
 $orderPaymentOptions = ['paid' => 'Paid / approved', 'pending_verification' => 'Verification pending', 'rejected' => 'Rejected', 'unpaid' => 'Unpaid'];
 $filterStatus = isset($_GET['status']) && is_string($_GET['status']) && isset($orderStatusOptions[$_GET['status']]) ? $_GET['status'] : '';
 $filterPayment = isset($_GET['payment']) && is_string($_GET['payment']) && isset($orderPaymentOptions[$_GET['payment']]) ? $_GET['payment'] : '';
-$filtersActive = $filterQ !== '' || $filterStatus !== '' || $filterPayment !== '';
+$orderSortOptions = [
+    'oldest' => 'Date: oldest first',
+    'status' => 'Status (Pending to Cancelled)',
+    'customer' => 'Customer name: A to Z',
+    'customer_desc' => 'Customer name: Z to A',
+    'payment' => 'Payment method',
+    'total_desc' => 'Total: highest first',
+    'total_asc' => 'Total: lowest first',
+];
+$orderSortSql = [
+    'newest' => 'o.created_at DESC, o.id DESC',
+    'oldest' => 'o.created_at ASC, o.id ASC',
+    'status' => "FIELD(o.status, 'pending', 'processing', 'shipped', 'delivered', 'cancelled'), o.created_at DESC, o.id DESC",
+    'customer' => 'o.customer_name ASC, o.created_at DESC, o.id DESC',
+    'customer_desc' => 'o.customer_name DESC, o.created_at DESC, o.id DESC',
+    'payment' => 'o.payment_method ASC, o.created_at DESC, o.id DESC',
+    'total_desc' => 'o.total_amount DESC, o.id DESC',
+    'total_asc' => 'o.total_amount ASC, o.id DESC',
+];
+$filterSort = isset($_GET['order_by']) && is_string($_GET['order_by']) && isset($orderSortOptions[$_GET['order_by']]) ? $_GET['order_by'] : '';
+$filtersActive = $filterQ !== '' || $filterStatus !== '' || $filterPayment !== '' || $filterSort !== '';
 $orderWhere = [];
 $orderParams = [];
 if ($filterQ !== '') {
@@ -346,10 +366,12 @@ $ordersStmt = $db->prepare("
     FROM orders o
     LEFT JOIN users u ON o.customer_id = u.id
     " . ($orderWhere ? 'WHERE ' . implode(' AND ', $orderWhere) : '') . "
-    ORDER BY o.id DESC
+    ORDER BY " . $orderSortSql[$filterSort !== '' ? $filterSort : 'newest'] . "
 ");
 $ordersStmt->execute($orderParams);
 $orders = $ordersStmt->fetchAll();
+$newSince = adminTakeNewSince((int)$_SESSION['user_id'], ['orders']);
+$statusRank = array_flip(array_keys($orderStatusOptions));
 
 $pageTitle = $pageTitle ?? 'Admin Portal - Project Smiski';
 include __DIR__ . '/includes/header.php';
@@ -385,6 +407,7 @@ include __DIR__ . '/includes/filter-bar.php';
     <?= adminFilterSearch('orderSearch', 'q', $filterQ, 'Order #, customer or email') ?>
     <?= adminFilterSelect('orderStatus', 'status', 'Status', $orderStatusOptions, $filterStatus, 'All statuses') ?>
     <?= adminFilterSelect('orderPayment', 'payment', 'Payment', $orderPaymentOptions, $filterPayment, 'All payments') ?>
+    <?= adminFilterSelect('orderSort', 'order_by', 'Sort by', $orderSortOptions, $filterSort, 'Date: newest first', true) ?>
     <?= adminFilterActions('orders.php', $filtersActive) ?>
 </form>
 
@@ -419,7 +442,7 @@ include __DIR__ . '/includes/filter-bar.php';
                         $paymentNeedsVerification = ($o['payment_status'] ?? '') === 'pending_verification';
                         ?>
                         <tr>
-                            <td class="mono cell-line"><?= htmlspecialchars($o['order_number']) ?></td>
+                            <td class="mono cell-line" data-sort="<?= htmlspecialchars($o['order_number']) ?>"><span class="cell-new"><?php if ((int)$o['id'] > $newSince['orders']): ?><?= newItemDot('New order') ?><?php endif; ?><?= htmlspecialchars($o['order_number']) ?></span></td>
                             <td>
                                 <span class="cell-strong"><?= htmlspecialchars($o['customer_name']) ?></span>
                                 <span class="sub"><?= htmlspecialchars($o['customer_email'] ?? '') ?></span>
@@ -436,14 +459,14 @@ include __DIR__ . '/includes/filter-bar.php';
                                     <span class="status-pill pill-mute"><i class="fa-solid fa-hand-holding-dollar"></i> COD (unpaid)</span>
                                 <?php endif; ?>
                             </td>
-                            <td class="num cell-strong">₱<?= number_format($o['total_amount'], 2) ?></td>
-                            <td>
+                            <td class="num cell-strong" data-sort="<?= htmlspecialchars((string)(float)$o['total_amount']) ?>">₱<?= number_format($o['total_amount'], 2) ?></td>
+                            <td data-sort="<?= (int)($statusRank[$o['status']] ?? 9) ?>">
                                 <?php $customerReceived = !empty($o['customer_received_at']); ?>
                                 <span class="status-pill <?= $customerReceived ? 'st-delivered' : $orderPill($o['status']) ?>">
                                     <?php if ($customerReceived): ?><i class="fa-solid fa-box-open" aria-hidden="true"></i> Delivered &middot; Received<?php else: ?><?= ucfirst($o['status']) ?><?php endif; ?>
                                 </span>
                             </td>
-                            <td class="muted cell-line"><?= date('M d, Y', strtotime($o['created_at'])) ?><span class="cell-sub"><?= date('h:i A', strtotime($o['created_at'])) ?></span></td>
+                            <td class="muted cell-line" data-sort="<?= htmlspecialchars(date('Y-m-d H:i:s', strtotime($o['created_at']))) ?>"><?= date('M d, Y', strtotime($o['created_at'])) ?><span class="cell-sub"><?= date('h:i A', strtotime($o['created_at'])) ?></span></td>
                             <td>
                                 <div class="row-actions">
                                     <button onclick="viewOrderDetails(<?= $o['id'] ?>)" class="btn btn-secondary btn-sm" data-row-primary title="View Details">
