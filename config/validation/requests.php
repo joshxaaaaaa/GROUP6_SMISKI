@@ -172,7 +172,7 @@ function isApiRequest() {
 }
 
 function applicationUrl($path) {
-    $appRoot = realpath(__DIR__ . '/..');
+    $appRoot = realpath(__DIR__ . '/../..');
     $documentRoot = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
     $base = '';
     if ($appRoot !== false && $documentRoot !== false) {

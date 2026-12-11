@@ -4,7 +4,28 @@ ini_set('display_errors', 0);
 
 require_once __DIR__ . '/../config/db.php';
 
+if (!isCustomerLoggedIn()) {
+    $_SESSION['redirect_after_login'] = 'success.php';
+    $_SESSION['login_prompt'] = 'Please log in to view your recent order.';
+    header("Location: login.php", true, 303);
+    exit;
+}
+
 $orderInfo = $_SESSION['latest_order'] ?? null;
+if (
+    !is_array($orderInfo)
+    || !isset($orderInfo['order_number'], $orderInfo['total_amount'], $orderInfo['payment_method'])
+    || !is_string($orderInfo['order_number'])
+    || !preg_match('/\AORD-\d{8}-\d{4}\z/', $orderInfo['order_number'])
+    || !is_numeric($orderInfo['total_amount'])
+    || !is_string($orderInfo['payment_method'])
+    || $orderInfo['payment_method'] === ''
+) {
+    unset($_SESSION['latest_order']);
+    setFlash('error', 'No recent order was found. Check your order history for your latest order.');
+    header("Location: orders.php", true, 303);
+    exit;
+}
 unset($_SESSION['latest_order']);
 $pageShell = 'standalone';
 $pageTitle = 'Order placed - Project Smiski';
