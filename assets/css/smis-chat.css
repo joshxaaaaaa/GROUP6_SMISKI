@@ -28,8 +28,8 @@ html[data-theme="glow"] .smis-panel { border-color: rgba(126,217,87,.35); box-sh
 @keyframes smis-pop { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
 
 .smis-head { display: flex; align-items: center; gap: .7rem; padding: .8rem .8rem .8rem 1rem; background: var(--surface-tint); border-bottom: 1px solid var(--line); }
-.smis-avatar { width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--surface); border: 2px solid var(--glow); box-shadow: 0 0 14px rgba(126,217,87,.35); }
-.smis-avatar img { width: 26px; height: 26px; object-fit: contain; }
+.smis-avatar { width: 52px; height: 52px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 0; background: transparent; border: 0; box-shadow: none; }
+.smis-avatar img { width: 52px; height: 52px; object-fit: contain; }
 .smis-head-text { flex: 1; min-width: 0; }
 .smis-head-text h2 { margin: 0; font: 700 1.1rem/1.1 var(--font-display); letter-spacing: .04em; }
 .smis-head-text p { margin: .15rem 0 0; font-size: .78rem; color: var(--ink-soft); }

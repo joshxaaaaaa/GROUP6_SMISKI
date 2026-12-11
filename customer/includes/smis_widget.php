@@ -9,7 +9,7 @@ $smisSignedIn = smisCurrentUserId() !== null;
 
     <section class="smis-panel" id="smisPanel" role="dialog" aria-modal="false" aria-labelledby="smisTitle" hidden>
         <header class="smis-head">
-            <span class="smis-avatar" aria-hidden="true"><img src="../assets/ecommerce-logo.png" alt=""></span>
+            <span class="smis-avatar" aria-hidden="true"><img src="../assets/smis-chatbot.png" alt=""></span>
             <div class="smis-head-text">
                 <h2 id="smisTitle">SMIS</h2>
                 <p>Smiski shopping assistant <span class="smis-ai-tag">AI</span></p>
