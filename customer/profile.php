@@ -74,13 +74,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     $oldPath = (string)($account['profile_picture'] ?? '');
                     if ($oldPath !== '' && strpos($oldPath, 'assets/uploads/profile-pictures/') === 0 && strpos($oldPath, '..') === false) {
-                        $oldAbsolute = __DIR__ . '/../' . $oldPath;
-                        if (is_file($oldAbsolute)) {
-                            @unlink($oldAbsolute);
-                        }
+                        deleteStoredUpload($oldPath);
                     }
                     $_SESSION['user_profile_picture'] = $newPath;
-                    setFlash('success', 'Your profile picture has been updated successfully.');
                     if (isAjaxRequest()) {
                         jsonResponse(200, [
                             'success' => true,
@@ -88,6 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'image_url' => '../' . $newPath,
                         ]);
                     }
+                    setFlash('success', 'Your profile picture has been updated successfully.');
                     header("Location: profile.php", true, 303);
                     exit;
                 } catch (Exception $e) {
@@ -110,10 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Profile picture removal did not affect the authenticated customer.');
                 }
                 if ($oldPath !== '' && strpos($oldPath, 'assets/uploads/profile-pictures/') === 0 && strpos($oldPath, '..') === false) {
-                    $oldAbsolute = __DIR__ . '/../' . $oldPath;
-                    if (is_file($oldAbsolute)) {
-                        @unlink($oldAbsolute);
-                    }
+                    deleteStoredUpload($oldPath);
                 }
                 $_SESSION['user_profile_picture'] = '';
                 if (isAjaxRequest()) {
@@ -234,11 +228,9 @@ if (array_intersect(['street_address', 'region_code', 'province_code', 'city_cod
 }
 $profilePictureUrl = null;
 $storedProfilePicture = (string)($account['profile_picture'] ?? '');
-if ($storedProfilePicture !== '' && strpos($storedProfilePicture, 'assets/uploads/profile-pictures/') === 0 && strpos($storedProfilePicture, '..') === false) {
-    $profileAbsolute = __DIR__ . '/../' . $storedProfilePicture;
-    if (is_file($profileAbsolute)) {
-        $profilePictureUrl = '../' . $storedProfilePicture;
-    }
+$resolvedProfilePicture = resolveStoredUploadPath($storedProfilePicture);
+if ($resolvedProfilePicture !== null) {
+    $profilePictureUrl = '../' . $resolvedProfilePicture;
 }
 
 $pageTitle = $pageTitle ?? 'Project Smiski';
@@ -702,8 +694,10 @@ if (profilePictureUploadForm) {
         const formData = new FormData(profilePictureUploadForm);
         setProfilePictureProcessing(true, 'save');
         setProfilePictureStatus('Saving your profile picture...', '');
-        submitProfilePictureForm(profilePictureUploadForm, 'upload', formData).then(function () {
-            window.location.assign('profile.php');
+        submitProfilePictureForm(profilePictureUploadForm, 'upload', formData).then(function (payload) {
+            updateProfilePictureDisplays(payload.image_url);
+            resetProfilePictureSelection();
+            setProfilePictureStatus(payload.message, 'success');
         }).catch(function (error) {
             setProfilePictureStatus(profilePictureRequestError(error, 'save'), 'error');
         }).finally(function () {

@@ -91,7 +91,7 @@ function checkImageUpload($field, array $allowedTypes, $maxBytes = UPLOAD_MAX_BY
 }
 
 function receiptUploadDirectory() {
-    return __DIR__ . '/../assets/uploads/receipts';
+    return __DIR__ . '/../../assets/uploads/receipts';
 }
 
 function pathIsWithinDirectory($path, $directory) {
@@ -104,6 +104,66 @@ function pathIsWithinDirectory($path, $directory) {
     return $position === 0;
 }
 
+function resolveStoredUploadPath($relativePath, $migrateLegacyPublicUpload = true) {
+    $prefix = 'assets/uploads/';
+    if (
+        !is_string($relativePath)
+        || strpos($relativePath, $prefix) !== 0
+        || strpos($relativePath, '..') !== false
+        || strpos($relativePath, '\\') !== false
+    ) {
+        return null;
+    }
+
+    $relativeFile = substr($relativePath, strlen($prefix));
+    if ($relativeFile === '') {
+        return null;
+    }
+
+    $locations = [
+        [__DIR__ . '/../../assets/uploads', $prefix],
+        [__DIR__ . '/../assets/uploads', 'config/' . $prefix],
+    ];
+    foreach ($locations as [$uploadDirectory, $publicPrefix]) {
+        $realDirectory = realpath($uploadDirectory);
+        if ($realDirectory === false || is_link($uploadDirectory)) {
+            continue;
+        }
+
+        $candidate = $realDirectory . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relativeFile);
+        $realCandidate = realpath($candidate);
+        if (
+            $realCandidate !== false
+            && is_file($realCandidate)
+            && !is_link($candidate)
+            && pathIsWithinDirectory($realCandidate, $realDirectory)
+        ) {
+            if ($publicPrefix !== $prefix && strpos($relativeFile, 'profile-pictures/') === 0) {
+                if (!$migrateLegacyPublicUpload) {
+                    return $publicPrefix . $relativeFile;
+                }
+
+                $publicPath = __DIR__ . '/../../assets/uploads/' . str_replace('/', DIRECTORY_SEPARATOR, $relativeFile);
+                $publicFileDirectory = dirname($publicPath);
+                if (!is_dir($publicFileDirectory) && !@mkdir($publicFileDirectory, 0755, true) && !is_dir($publicFileDirectory)) {
+                    logAppError('Legacy profile picture migration failed', $publicFileDirectory);
+                    return null;
+                }
+                if (is_link($publicPath) || (!is_file($publicPath) && !@copy($realCandidate, $publicPath))) {
+                    logAppError('Legacy profile picture migration failed', $publicPath);
+                    return null;
+                }
+                @chmod($publicPath, 0644);
+                return $prefix . $relativeFile;
+            }
+
+            return $publicPrefix . $relativeFile;
+        }
+    }
+
+    return null;
+}
+
 function ensureReceiptUploadDirectory() {
     $directory = receiptUploadDirectory();
     if (!is_dir($directory) && !@mkdir($directory, 0755, true) && !is_dir($directory)) {
@@ -112,7 +172,7 @@ function ensureReceiptUploadDirectory() {
     }
 
     $realDirectory = realpath($directory);
-    $appRoot = realpath(__DIR__ . '/..');
+    $appRoot = realpath(__DIR__ . '/../..');
     $documentRoot = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
     if (
         $realDirectory === false
@@ -147,7 +207,7 @@ function storeCheckedUpload(array $checked, $subDir, $prefix) {
     $isReceipt = $subDir === 'receipts';
     $absoluteDir = $isReceipt
         ? ensureReceiptUploadDirectory()
-        : __DIR__ . '/../' . $relativeDir;
+        : __DIR__ . '/../../' . $relativeDir;
     $directoryMode = 0755;
     if (!is_dir($absoluteDir) && !@mkdir($absoluteDir, $directoryMode, true)) {
         logAppError('Upload directory not writable', $absoluteDir);
@@ -166,33 +226,25 @@ function storeCheckedUpload(array $checked, $subDir, $prefix) {
 function deleteStoredUpload($relativePath) {
     $receiptFilename = receiptFilenameFromStoredPath($relativePath);
     if ($receiptFilename !== null) {
-        $receiptDirectory = realpath(receiptUploadDirectory());
-        $appRoot = realpath(__DIR__ . '/..');
-        if (
-            $receiptDirectory === false
-            || $appRoot === false
-            || is_link(receiptUploadDirectory())
-            || !pathIsWithinDirectory($receiptDirectory, $appRoot)
-        ) {
+        $resolvedPath = resolveStoredUploadPath($relativePath, false);
+        if ($resolvedPath === null) {
             return;
         }
 
-        $absoluteReceiptPath = $receiptDirectory . DIRECTORY_SEPARATOR . $receiptFilename;
-        $realReceiptPath = realpath($absoluteReceiptPath);
-        if (
-            $realReceiptPath !== false
-            && is_file($realReceiptPath)
-            && !is_link($absoluteReceiptPath)
-            && pathIsWithinDirectory($realReceiptPath, $receiptDirectory)
-        ) {
+        $absoluteReceiptPath = __DIR__ . '/../../' . str_replace('/', DIRECTORY_SEPARATOR, $resolvedPath);
+        if (is_file($absoluteReceiptPath) && !is_link($absoluteReceiptPath)) {
             @unlink($absoluteReceiptPath);
         }
         return;
     }
 
     if ($relativePath && strpos($relativePath, 'assets/uploads/') === 0 && strpos($relativePath, '..') === false) {
-        $absolute = __DIR__ . '/../' . $relativePath;
-        if (is_file($absolute)) {
+        $resolvedPath = resolveStoredUploadPath($relativePath, false);
+        if ($resolvedPath === null) {
+            return;
+        }
+        $absolute = __DIR__ . '/../../' . str_replace('/', DIRECTORY_SEPARATOR, $resolvedPath);
+        if (is_file($absolute) && !is_link($absolute)) {
             @unlink($absolute);
         }
     }

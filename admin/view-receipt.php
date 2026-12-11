@@ -51,20 +51,19 @@ if ($filename === null) {
     exit;
 }
 
-try {
-    $receiptDirectory = ensureReceiptUploadDirectory();
-} catch (UserFacingException $e) {
-    http_response_code(500);
+$resolvedReceiptPath = resolveStoredUploadPath($storedPath);
+if ($resolvedReceiptPath === null) {
+    http_response_code(404);
     exit;
 }
 
-$receiptPath = $receiptDirectory . DIRECTORY_SEPARATOR . $filename;
+$receiptPath = __DIR__ . '/../' . str_replace('/', DIRECTORY_SEPARATOR, $resolvedReceiptPath);
 if (is_link($receiptPath)) {
     http_response_code(404);
     exit;
 }
 
-$realReceiptDirectory = realpath($receiptDirectory);
+$realReceiptDirectory = realpath(dirname($receiptPath));
 $realReceiptPath = realpath($receiptPath);
 if (
     $realReceiptDirectory === false

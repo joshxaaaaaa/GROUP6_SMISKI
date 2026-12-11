@@ -103,11 +103,9 @@ try {
 $memberSince = date('F j, Y', strtotime($account['created_at']));
 $profilePictureUrl = null;
 $storedProfilePicture = (string)($account['profile_picture'] ?? '');
-if ($storedProfilePicture !== '' && strpos($storedProfilePicture, 'assets/uploads/profile-pictures/') === 0 && strpos($storedProfilePicture, '..') === false) {
-    $profileAbsolute = __DIR__ . '/../' . $storedProfilePicture;
-    if (is_file($profileAbsolute)) {
-        $profilePictureUrl = '../' . $storedProfilePicture;
-    }
+$resolvedProfilePicture = resolveStoredUploadPath($storedProfilePicture);
+if ($resolvedProfilePicture !== null) {
+    $profilePictureUrl = '../' . $resolvedProfilePicture;
 }
 
 $pageTitle = $pageTitle ?? 'Project Smiski';

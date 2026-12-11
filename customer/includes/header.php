@@ -90,11 +90,9 @@ if ($isSignedIn && !$isAdminView) {
         $navProfileStmt = getDB()->prepare("SELECT profile_picture FROM users WHERE id = ? AND role = 'customer'");
         $navProfileStmt->execute([(int)$_SESSION['user_id']]);
         $navProfilePath = (string)$navProfileStmt->fetchColumn();
-        if ($navProfilePath !== '' && strpos($navProfilePath, 'assets/uploads/profile-pictures/') === 0 && strpos($navProfilePath, '..') === false) {
-            $navProfileAbsolute = __DIR__ . '/../../' . $navProfilePath;
-            if (is_file($navProfileAbsolute)) {
-                $navProfilePicture = '../' . $navProfilePath;
-            }
+        $resolvedNavProfilePath = resolveStoredUploadPath($navProfilePath);
+        if ($resolvedNavProfilePath !== null) {
+            $navProfilePicture = '../' . $resolvedNavProfilePath;
         }
     } catch (Exception $e) {
         logAppError('Loading navigation profile picture failed', $e);
