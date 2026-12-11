@@ -3658,13 +3658,6 @@ html[data-theme="glow"] .profile-content textarea:focus {
     gap: 16px;
 }
 
-.saved-grid .product-card {
-    width: 100%;
-    max-width: 280px;
-    min-width: 0;
-    justify-self: start;
-}
-
 .saved-grid .saved-item[hidden] {
     display: none;
 }
@@ -7184,8 +7177,7 @@ html[data-theme="glow"] .sp .sp-ticket,html[data-theme="glow"] .sp .sp-empty{bac
     .container .card,
     .container .panel { padding: 16px; }
 }
-.container .rf,
-.container .sp-thread { max-width: 760px; }
+.container .rf { max-width: 760px; }
 main.policy-page { box-sizing: border-box; width: calc(100% - (2 * var(--gutter))); max-width: 1072px; margin-inline: auto; padding-inline: 32px; text-align: left; }
 main.policy-page > * { max-width: 760px; margin-inline: auto; }
 @media (max-width: 639.98px) { main.policy-page { padding-inline: 16px; } }
@@ -10877,21 +10869,9 @@ html:not([data-theme="glow"]) body:has(.account-activity-shell) {
 
 .container.account-activity-shell {
     box-sizing: border-box;
-    width: min(calc(100% - 32px), 1080px);
-    max-width: 1080px;
-    padding: 32px 0 48px;
-}
-
-body:has(.account-activity-shell) .site-nav-inner {
-    width: min(calc(100% - 32px), 1080px);
-    max-width: 1080px;
-}
-
-body:has(.account-activity-shell):has(.site-nav) .site-footer {
-    width: min(calc(100% - 32px), 1080px);
-    max-width: 1080px;
-    margin: 0 auto 24px;
-    border-radius: 20px;
+    width: 100%;
+    max-width: var(--container-max);
+    padding: 32px var(--gutter) 48px;
 }
 
 .container.account-activity-shell .page-head h1,
@@ -11304,18 +11284,6 @@ html[data-theme="glow"] .customer-review-rating {
 
 .container.account-activity-shell .saved-add-all-form .account-aqua-cta {
     white-space: nowrap;
-}
-
-.container.account-activity-shell .saved-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
-}
-
-.container.account-activity-shell .saved-grid .product-card {
-    width: 100%;
-    max-width: none;
-    min-width: 0;
-    justify-self: stretch;
 }
 
 .container.account-activity-shell .saved-grid .product-card .pedestal {
