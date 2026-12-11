@@ -164,6 +164,13 @@ $pageTitle = 'Log in - Project Smiski';
 include __DIR__ . '/includes/header.php';
 ?>
     <script>
+        (function () {
+            if (!window.matchMedia || !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                document.documentElement.classList.add('login-intro-pending');
+            }
+        })();
+    </script>
+    <script>
         (function () { try { if (localStorage.getItem('smiski-theme') === 'glow') { document.documentElement.setAttribute('data-theme', 'glow'); } } catch (e) {} })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -175,8 +182,35 @@ include __DIR__ . '/includes/header.php';
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
     <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-motion.css') ?>">
     <link rel="stylesheet" href="../assets/css/auth-background.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/auth-background.css') ?>">
+    <link rel="stylesheet" href="../assets/css/login-intro.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/login-intro.css') ?>">
 </head>
 <body>
+<div class="login-intro" id="loginIntro">
+    <button type="button" class="login-intro-skip" aria-label="Skip introduction">Skip</button>
+    <div class="login-intro-bubbles" aria-hidden="true">
+        <span class="login-intro-bubble" style="--bubble-left: 9%; --bubble-size: 46px; --bubble-duration: 4.8s; --bubble-delay: .1s; --bubble-drift: 28px;"></span>
+        <span class="login-intro-bubble" style="--bubble-left: 25%; --bubble-size: 22px; --bubble-duration: 4.2s; --bubble-delay: .8s; --bubble-drift: -18px;"></span>
+        <span class="login-intro-bubble" style="--bubble-left: 70%; --bubble-size: 34px; --bubble-duration: 4.6s; --bubble-delay: .4s; --bubble-drift: 22px;"></span>
+        <span class="login-intro-bubble" style="--bubble-left: 88%; --bubble-size: 54px; --bubble-duration: 5s; --bubble-delay: 1.1s; --bubble-drift: -30px;"></span>
+    </div>
+    <div class="login-intro-rings" aria-hidden="true">
+        <span class="login-intro-ring" style="--ring-delay: .15s;"></span>
+        <span class="login-intro-ring" style="--ring-delay: .75s;"></span>
+        <span class="login-intro-ring" style="--ring-delay: 1.35s;"></span>
+    </div>
+    <div class="login-intro-stage" aria-hidden="true">
+        <div class="login-intro-character">
+            <div class="login-intro-glow"></div>
+            <img src="../assets/ecommerce-logo.png" alt="">
+        </div>
+        <div class="login-intro-lockup">
+            <p class="login-intro-title">
+                <span style="--letter-delay: .35s;">P</span><span style="--letter-delay: .41s;">R</span><span style="--letter-delay: .47s;">O</span><span style="--letter-delay: .53s;">J</span><span style="--letter-delay: .59s;">E</span><span style="--letter-delay: .65s;">C</span><span style="--letter-delay: .71s;">T</span><span class="login-intro-space" style="--letter-delay: .77s;">&nbsp;</span><span style="--letter-delay: .83s;">S</span><span style="--letter-delay: .89s;">M</span><span style="--letter-delay: .95s;">I</span><span style="--letter-delay: 1.01s;">S</span><span style="--letter-delay: 1.07s;">K</span><span style="--letter-delay: 1.13s;">I</span>
+            </p>
+            <div class="login-intro-bar"><span class="login-intro-shine"></span></div>
+        </div>
+    </div>
+</div>
 <main class="auth-page login-page">
     <?php require __DIR__ . '/includes/auth-background.php'; ?>
     <button type="button" class="theme-toggle auth-theme" data-theme-toggle aria-pressed="false" aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
@@ -255,5 +289,6 @@ include __DIR__ . '/includes/header.php';
 <script src="../assets/js/form-validation.js"></script>
 <script src="../assets/js/theme-toggle.js"></script>
 <script src="../assets/js/password-toggle.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/password-toggle.js') ?>"></script>
+<script src="../assets/js/login-intro.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/login-intro.js') ?>" defer></script>
 
 <?php include __DIR__ . '/includes/footer.php'; ?>
