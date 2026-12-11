@@ -1292,6 +1292,10 @@ html[data-theme="glow"] .container:not(.catalog-page) .pd-info {
     color: #fff;
 }
 
+.container:not(.catalog-page) #checkoutForm .aqua-back-button.btn-block {
+    width: 100% !important;
+}
+
 .container:not(.catalog-page) .badge-stock,
 .container:not(.catalog-page) .tag,
 .container:not(.catalog-page) .status-pill {

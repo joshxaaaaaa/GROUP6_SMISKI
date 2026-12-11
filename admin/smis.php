@@ -207,7 +207,7 @@ include __DIR__ . '/includes/header.php';
         <li>Add it to <code>config/gemini.local.php</code>, or set the <code>GEMINI_API_KEY</code> environment variable.</li>
         <li>Reload this page, then use Test connection to check it.</li>
     </ol>
-    <p class="muted">Full steps are in <code>SMIS_SETUP.md</code>.</p>
+    <p class="muted">See the SMIS shopping assistant section in the project <code>README.md</code> for full setup and troubleshooting instructions.</p>
 </div>
 <?php endif; ?>
 
