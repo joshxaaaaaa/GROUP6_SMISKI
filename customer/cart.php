@@ -642,7 +642,7 @@ include __DIR__ . '/includes/header.php';
                         <div class="ci-qty">
                             <div class="stepper" id="cart-qty-stepper-<?= (int)$item['id'] ?>" role="group" aria-label="Quantity for <?= htmlspecialchars($item['name']) ?>">
                                 <?php if ((int)$item['quantity'] <= 1): ?>
-                                    <button type="button" disabled aria-label="Decrease quantity">&minus;</button>
+                                    <button type="button" disabled aria-label="Decrease quantity"><span aria-hidden="true">&minus;</span></button>
                                 <?php else: ?>
                                     <a href="cart.php?action=reduce&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" aria-label="Decrease quantity">&minus;</a>
                                 <?php endif; ?>
@@ -653,7 +653,7 @@ include __DIR__ . '/includes/header.php';
                                     <input type="number" class="qty qty-input" name="quantity" value="<?= (int)$item['quantity'] ?>" min="1" max="<?= (int)$item['quantity_limit'] ?>" step="1" required inputmode="numeric" aria-label="Quantity for <?= htmlspecialchars($item['name']) ?>" data-error-target="#cart-qty-stepper-<?= (int)$item['id'] ?>" onchange="this.form.requestSubmit()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.form.requestSubmit();}" onfocus="this.select()" <?= !$item['can_purchase'] ? 'disabled' : '' ?>>
                                 </form>
                                 <?php if (!$item['can_purchase'] || (int)$item['quantity'] >= (int)$item['quantity_limit']): ?>
-                                    <button type="button" disabled aria-label="Increase quantity">+</button>
+                                    <button type="button" disabled aria-label="Increase quantity"><span aria-hidden="true">+</span></button>
                                 <?php else: ?>
                                     <a href="cart.php?action=add&id=<?= (int)$item['id'] ?>&<?= csrfQuery() ?>" aria-label="Increase quantity">+</a>
                                 <?php endif; ?>

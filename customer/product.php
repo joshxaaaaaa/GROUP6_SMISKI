@@ -202,7 +202,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['
             $db->beginTransaction();
             if ($reviewAction === 'update_review') {
                 $reviewId = (int)$currentReview['id'];
-                $update = $db->prepare("UPDATE product_reviews SET rating = ?, review_title = ?, review_text = ?, status = 'pending', moderated_by = NULL, moderated_at = NULL WHERE id = ? AND customer_id = ? AND product_id = ? AND order_id = ? AND deleted_at IS NULL");
+                $update = $db->prepare("UPDATE product_reviews SET rating = ?, review_title = ?, review_text = ? WHERE id = ? AND customer_id = ? AND product_id = ? AND order_id = ? AND deleted_at IS NULL");
                 $update->execute([
                     $rating,
                     $reviewTitle === '' ? null : $reviewTitle,
@@ -428,9 +428,9 @@ include __DIR__ . '/includes/header.php';
                     <div class="pdp-qty">
                         <span class="pdp-label">Quantity</span>
                         <div class="stepper pdp-stepper" role="group" aria-label="Quantity">
-                            <button type="button" id="pdQtyMinus" onclick="stepQty(-1)" disabled aria-label="Decrease quantity">&minus;</button>
+                            <button type="button" id="pdQtyMinus" onclick="stepQty(-1)" disabled aria-label="Decrease quantity"><span aria-hidden="true">&minus;</span></button>
                             <input type="number" class="qty qty-input" id="pdQty" min="1" max="<?= $availableQuantity ?>" step="1" inputmode="numeric" value="1" required aria-label="Quantity" aria-describedby="pdAvailable" onfocus="this.select()">
-                            <button type="button" id="pdQtyPlus" onclick="stepQty(1)" <?= $availableQuantity <= 1 ? 'disabled' : '' ?> aria-label="Increase quantity">+</button>
+                            <button type="button" id="pdQtyPlus" onclick="stepQty(1)" <?= $availableQuantity <= 1 ? 'disabled' : '' ?> aria-label="Increase quantity"><span aria-hidden="true">+</span></button>
                         </div>
                         <p class="pdp-available" id="pdAvailable"><?= htmlspecialchars($availableText) ?></p>
                     </div>

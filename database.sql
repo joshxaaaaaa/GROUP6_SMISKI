@@ -1,8 +1,3 @@
-CREATE DATABASE IF NOT EXISTS db_smiski
-    CHARACTER SET utf8mb4
-    COLLATE utf8mb4_unicode_ci;
-USE db_smiski;
-
 CREATE TABLE users (
     id INT PRIMARY KEY AUTO_INCREMENT,
     full_name VARCHAR(100) NOT NULL,
