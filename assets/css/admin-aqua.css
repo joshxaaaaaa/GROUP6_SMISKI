@@ -712,3 +712,8 @@ a.pager-link:hover { background: #e8f2e0; }
 .sidebar-toggle-btn { position: relative; }
 .sidebar-toggle-btn > .new-dot { position: absolute; top: 4px; right: 4px; }
 .cell-new { display: inline-flex; align-items: center; gap: 6px; }
+
+@media (min-width: 993px) {
+    .sidebar-header { box-sizing: border-box; height: 65px; padding-top: 0; padding-bottom: 0; display: flex; align-items: center; }
+    .admin-topbar { box-sizing: border-box; height: 65px; padding-top: 0; padding-bottom: 0; align-items: center; }
+}

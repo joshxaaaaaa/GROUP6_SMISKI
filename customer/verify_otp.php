@@ -16,7 +16,7 @@ $email = (string)($_SESSION['pending_verification_email'] ?? '');
 $db = getDB();
 
 $stmt = $db->prepare("
-    SELECT id, full_name, email, email_verified_at
+    SELECT id, full_name, email, phone, address, profile_picture, email_verified_at
     FROM users
     WHERE id = ?
       AND email = ?
@@ -222,10 +222,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $_SESSION['pending_verification_user_id'],
                         $_SESSION['pending_verification_email']
                     );
-                    $nameParts = preg_split('/\s+/u', trim((string)$user['full_name']), 2);
-                    $_SESSION['signup_welcome_name'] = $nameParts[0] ?? '';
-                    setFlash('success', 'Your email has been verified successfully. Your account is now ready.');
-                    header("Location: login.php");
+                    $_SESSION['user_id'] = (int)$user['id'];
+                    $_SESSION['user_name'] = $user['full_name'];
+                    $_SESSION['user_email'] = $user['email'];
+                    $_SESSION['user_role'] = 'customer';
+                    $_SESSION['user_phone'] = $user['phone'] ?? '';
+                    $_SESSION['user_address'] = $user['address'] ?? '';
+                    $_SESSION['user_profile_picture'] = $user['profile_picture'] ?? '';
+                    unset($_SESSION['cart_synced_for']);
+                    header("Location: welcome.php", true, 303);
                     exit;
                 }
             } catch (Throwable $e) {
@@ -261,6 +266,7 @@ include __DIR__ . '/includes/header.php';
     <link rel="stylesheet" href="../assets/css/smiski.css">
     <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-pages.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
+    <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-motion.css') ?>">
 </head>
 <body>
 <main class="auth-page">
@@ -296,6 +302,7 @@ include __DIR__ . '/includes/header.php';
                     type="text"
                     id="otp"
                     name="otp"
+                    data-input-mask="digits"
                     class="input<?= invalidClass($errors, 'otp') ?>"
                     <?= invalidAttr($errors, 'otp') ?>
                     required
@@ -332,6 +339,6 @@ include __DIR__ . '/includes/header.php';
         </div>
     </div>
 </main>
-<script src="../assets/js/form-validation.js"></script>
+<script src="../assets/js/form-validation.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/form-validation.js') ?>"></script>
 <script src="../assets/js/otp-workflow.js"></script>
 <?php include __DIR__ . '/includes/footer.php'; ?>

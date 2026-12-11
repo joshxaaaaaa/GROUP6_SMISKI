@@ -16,7 +16,7 @@ $smisSignedIn = smisCurrentUserId() !== null;
             </div>
             <button type="button" class="smis-icon-btn" id="smisChipsToggle" title="Quick questions" aria-label="Show quick questions" aria-controls="smisChips" aria-expanded="true"><i class="fa-solid fa-bolt" aria-hidden="true"></i></button>
             <button type="button" class="smis-icon-btn" id="smisReset" title="Start a new chat" aria-label="Start a new chat"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
-            <button type="button" class="smis-icon-btn" id="smisClose" title="Close chat" aria-label="Close chat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <button type="button" class="smis-icon-btn aqua-close-orb" id="smisClose" title="Close chat" aria-label="Close chat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </header>
 
         <div class="smis-log" id="smisLog" role="log" aria-live="polite" aria-relevant="additions" tabindex="0" aria-label="Chat messages"></div>

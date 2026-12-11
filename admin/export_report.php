@@ -186,7 +186,7 @@ include __DIR__ . '/includes/header.php';
         <h1>Export orders</h1>
         <p>Choose a day, month, or custom date range for the CSV export.</p>
     </div>
-    <a class="btn btn-secondary" href="reports.php"><i class="fa-solid fa-arrow-left"></i> Back to reports</a>
+    <a class="btn btn-secondary aqua-back-button" href="reports.php"><i class="fa-solid fa-arrow-left"></i> Back to reports</a>
 </div>
 
 <div class="a-card" style="max-width:680px;">

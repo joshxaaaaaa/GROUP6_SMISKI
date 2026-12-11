@@ -231,20 +231,22 @@ include __DIR__ . '/includes/header.php';
     <link rel="stylesheet" href="../assets/css/smiski.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/smiski.css') ?>">
     <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-pages.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
+    <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-motion.css') ?>">
+    <link rel="stylesheet" href="../assets/css/auth-background.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/auth-background.css') ?>">
 </head>
 <body>
-<button type="button" class="theme-toggle auth-theme" data-theme-toggle aria-pressed="false" aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
-    <i class="theme-toggle-icon fa-solid fa-sun" aria-hidden="true"></i>
-</button>
-
 <main class="auth-page registration-page">
+    <?php require __DIR__ . '/includes/auth-background.php'; ?>
+    <button type="button" class="theme-toggle auth-theme" data-theme-toggle aria-pressed="false" aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
+        <i class="theme-toggle-icon fa-solid fa-sun" aria-hidden="true"></i>
+    </button>
     <div class="auth-card wide register-card">
         <div class="registration-topbar">
-            <a id="registrationBackLogin" class="registration-back" href="login.php" aria-label="Back to Log in" title="Back to Log in"<?= $registrationStep === 1 ? '' : ' hidden' ?>>
-                <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+            <a id="registrationBackLogin" class="registration-back aqua-back-button" href="login.php" aria-label="Back to Log in" title="Back to Log in"<?= $registrationStep === 1 ? '' : ' hidden' ?>>
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
             </a>
-            <button id="registrationBackStep" type="button" class="registration-back" onclick="showRegistrationStep(1)" aria-label="Back to account details" title="Back to account details"<?= $registrationStep === 2 ? '' : ' hidden' ?>>
-                <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+            <button id="registrationBackStep" type="button" class="registration-back aqua-back-button" onclick="showRegistrationStep(1)" aria-label="Back to account details" title="Back to account details"<?= $registrationStep === 2 ? '' : ' hidden' ?>>
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
             </button>
             <div id="registrationStepCount" class="registration-step-count" role="status" aria-label="Step <?= $registrationStep ?> of 2"><?= $registrationStep ?>/2</div>
         </div>
@@ -287,7 +289,7 @@ include __DIR__ . '/includes/header.php';
                 <div class="field">
                     <label for="password">Password</label>
                     <div class="input-wrap">
-                        <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required minlength="8" maxlength="12" data-password-strength data-password-rules="#registrationPasswordRules" data-msg-password-weak="Password does not meet the security requirements." data-msg-maxlength="Password must not exceed 12 characters." autocomplete="new-password">
+                        <input type="password" id="password" name="password" class="input<?= invalidClass($errors, 'password') ?>"<?= invalidAttr($errors, 'password') ?> required minlength="8" data-password-strength data-password-rules="#registrationPasswordRules" data-msg-password-weak="Password does not meet the security requirements." autocomplete="new-password">
                         <button type="button" class="input-eye" title="Show password" aria-label="Show password" aria-controls="password" aria-pressed="false">
                             <i class="fa-solid fa-eye" aria-hidden="true"></i>
                         </button>
@@ -305,7 +307,7 @@ include __DIR__ . '/includes/header.php';
                 <div class="field">
                     <label for="password_confirm">Confirm password</label>
                     <div class="input-wrap">
-                        <input type="password" id="password_confirm" name="password_confirm" class="input<?= invalidClass($errors, 'password_confirm') ?>"<?= invalidAttr($errors, 'password_confirm') ?> required maxlength="12" data-msg-required="Please confirm your password." autocomplete="new-password">
+                        <input type="password" id="password_confirm" name="password_confirm" class="input<?= invalidClass($errors, 'password_confirm') ?>"<?= invalidAttr($errors, 'password_confirm') ?> required data-msg-required="Please confirm your password." autocomplete="new-password">
                         <button type="button" class="input-eye" title="Show password" aria-label="Show password" aria-controls="password_confirm" aria-pressed="false">
                             <i class="fa-solid fa-eye" aria-hidden="true"></i>
                         </button>

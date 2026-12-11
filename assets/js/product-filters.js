@@ -15,6 +15,12 @@
     var activeRequest = null;
     var requestId = 0;
 
+    function revealProductCards() {
+        if (typeof window.refreshAquaReveals === 'function') {
+            window.refreshAquaReveals(results);
+        }
+    }
+
     function buildUrl() {
         var url = new URL(form.action, window.location.href);
         var params = new URLSearchParams();
@@ -63,6 +69,7 @@
                 }
                 results.innerHTML = nextResults.innerHTML;
                 count.textContent = nextCount.textContent;
+                revealProductCards();
                 window.history.replaceState(null, '', url.pathname + url.search);
             })
             .catch(function (requestError) {
@@ -109,9 +116,18 @@
         }
         event.preventDefault();
         form.reset();
+        if (search) {
+            search.value = '';
+        }
+        var series = document.getElementById('productSeries');
+        if (series) {
+            series.value = '';
+        }
         if (sort) {
             sort.value = 'popular';
         }
         loadResults(new URL(form.action, window.location.href));
     });
+
+    revealProductCards();
 })();

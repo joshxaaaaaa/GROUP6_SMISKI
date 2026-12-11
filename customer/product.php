@@ -339,11 +339,19 @@ $seriesName = trim((string)($product['category_name'] ?? '')) !== '' ? (string)$
 $statusChips = [
     'in_stock' => ['In stock', 'fa-circle-check', 'is-ok'],
     'low_stock' => ['Only ' . $stockQuantity . ' left', 'fa-triangle-exclamation', 'is-warn'],
-    'out_of_stock' => ['Sold out', 'fa-circle-xmark', 'is-bad'],
+    'out_of_stock' => ['Out of stock', 'fa-circle-xmark', 'is-bad'],
     'pre_order' => ['Pre-order', 'fa-calendar-check', 'is-warn'],
     'restocking' => ['Restocking', 'fa-bell', 'is-warn'],
 ];
 $statusChip = $statusChips[$availabilityState] ?? $statusChips['in_stock'];
+$statusTagClasses = [
+    'in_stock' => 'is-in-stock',
+    'low_stock' => 'is-low-stock',
+    'out_of_stock' => 'is-out-of-stock',
+    'pre_order' => 'is-pre-order',
+    'restocking' => 'is-restocking',
+];
+$statusTagClass = $statusTagClasses[$availabilityState] ?? $statusTagClasses['in_stock'];
 $availableText = $isPreOrder ? $availableQuantity . ' available for pre-order' : $availableQuantity . ' available';
 $canBuy = !(function_exists('isAdminLoggedIn') && isAdminLoggedIn()) && $productAvailable && $availableQuantity > 0;
 
@@ -363,15 +371,22 @@ include __DIR__ . '/includes/header.php';
     <div class="pd-layout pdp-layout">
 
         <div class="pdp-tile<?= $isImageDimmed ? ' is-image-dimmed' : '' ?>">
-            <?php if (!empty($product['image'])): ?>
-                <img src="../<?= htmlspecialchars($product['image']) ?>" alt="<?= htmlspecialchars($product['name']) ?>">
-            <?php else: ?>
-                <i class="fa-solid fa-box-open ph-icon" aria-hidden="true"></i>
-            <?php endif; ?>
-            <?= renderProductAvailabilityTag($product) ?>
-            <?php if (!isAdminLoggedIn() && $product['status'] === 'active'): ?>
-                <?= renderSaveButton($product) ?>
-            <?php endif; ?>
+            <div class="pdp-image-well">
+                <?php if (!empty($product['image'])): ?>
+                    <img src="../<?= htmlspecialchars($product['image']) ?>" alt="<?= htmlspecialchars($product['name']) ?>">
+                <?php else: ?>
+                    <i class="fa-solid fa-box-open ph-icon" aria-hidden="true"></i>
+                <?php endif; ?>
+            </div>
+            <div class="pdp-image-controls">
+                <span class="pc-stock-tag pdp-stock-status <?= htmlspecialchars($statusTagClass, ENT_QUOTES, 'UTF-8') ?>" role="status" aria-label="<?= htmlspecialchars($statusChip[0], ENT_QUOTES, 'UTF-8') ?>">
+                    <i class="fa-solid <?= htmlspecialchars($statusChip[1], ENT_QUOTES, 'UTF-8') ?>" aria-hidden="true"></i>
+                    <span><?= htmlspecialchars($statusChip[0], ENT_QUOTES, 'UTF-8') ?></span>
+                </span>
+                <?php if (!isAdminLoggedIn() && $product['status'] === 'active'): ?>
+                    <?= renderSaveButton($product) ?>
+                <?php endif; ?>
+            </div>
         </div>
 
         <div class="pd-info pdp-info">
@@ -436,12 +451,6 @@ include __DIR__ . '/includes/header.php';
             <?php else: ?>
                 <button disabled class="pdp-btn pdp-btn-secondary pdp-btn-block">Currently out of stock</button>
             <?php endif; ?>
-
-            <ul class="pdp-trust">
-                <li><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> 100% authentic Smiski figure</li>
-                <li><i class="fa-solid fa-box" aria-hidden="true"></i> Safe, protective packaging</li>
-                <li><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Delivery to your door, with fees shown at checkout</li>
-            </ul>
 
             <div class="pdp-accordions">
                 <details class="pdp-acc">
@@ -556,7 +565,7 @@ include __DIR__ . '/includes/header.php';
 
                     <div class="rf-head">
                         <h3 id="rfTitle"><?= $canEditReview ? 'Edit your review' : 'Write your review' ?></h3>
-                        <button type="button" class="rf-close" data-rf-close aria-label="Close review form"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                        <button type="button" class="rf-close aqua-close-orb" data-rf-close aria-label="Close review form"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     </div>
 
                     <div class="rf-product">
@@ -635,8 +644,12 @@ include __DIR__ . '/includes/header.php';
 
         <?php if ($reviewStats['count'] < 1): ?>
             <div class="rv-empty">
-                <i class="fa-regular fa-star" aria-hidden="true"></i>
+                <picture class="rv-empty-art" aria-hidden="true">
+                    <img class="rv-empty-light" src="../assets/catalog/empty-reviews-light.jpeg" alt="">
+                    <img class="rv-empty-dark" src="../assets/catalog/empty-reviews-dark.jpeg" alt="">
+                </picture>
                 <p>Be the first to review</p>
+                <p class="rv-empty-copy">Share how this little one looks on your shelf.</p>
             </div>
         <?php else: ?>
             <form method="GET" action="product.php#reviews" class="rv-toolbar" id="rvFilters">
@@ -711,7 +724,10 @@ include __DIR__ . '/includes/header.php';
 
     <?php if ($relatedProducts): ?>
         <section class="pdp-related" aria-labelledby="pdpRelatedHeading">
-            <h2 id="pdpRelatedHeading">More from <?= htmlspecialchars($seriesName) ?></h2>
+            <div class="pdp-related-heading">
+                <h2 id="pdpRelatedHeading">More from <?= htmlspecialchars($seriesName) ?></h2>
+                <a class="link-arrow pdp-view-series" href="index.php?category=<?= (int)$product['category_id'] ?>">View series <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+            </div>
             <ul class="pdp-grid">
                 <?php foreach ($relatedProducts as $related): ?>
                     <?php
@@ -748,7 +764,7 @@ include __DIR__ . '/includes/header.php';
 </div>
 
 <?php if ($canBuy): ?>
-<div class="pdp-bar" id="pdpBar">
+<div class="pdp-bar" id="pdpBar" hidden>
     <div class="pdp-bar-price"><span>Price</span><strong>₱<?= number_format($product['price'], 2) ?></strong></div>
     <button type="button" class="pdp-btn pdp-btn-primary" data-pdp-bar-add onclick="addToCartQty(<?= (int)$product['id'] ?>, <?= htmlspecialchars(json_encode($product['name']), ENT_QUOTES) ?>)">
         <i class="fa-solid fa-cart-plus" aria-hidden="true"></i> Add to cart
@@ -1097,6 +1113,28 @@ const pdProductName = <?= json_encode($product['name'], JSON_HEX_TAG | JSON_HEX_
 let pdQty = 1;
 let pdPurchaseInProgress = false;
 
+function updatePdpBarVisibility() {
+    const stickyBar = document.getElementById('pdpBar');
+    const mainAddButton = document.getElementById('addToCartButton');
+    if (!stickyBar || !mainAddButton) return;
+    const isMobile = window.matchMedia('(max-width: 820px)').matches;
+    stickyBar.hidden = !isMobile || pdMaxQty === 0 || mainAddButton.getBoundingClientRect().bottom >= 0;
+}
+
+if (document.getElementById('pdpBar')) {
+    let pdpBarScrollPending = false;
+    window.addEventListener('scroll', function () {
+        if (pdpBarScrollPending) return;
+        pdpBarScrollPending = true;
+        window.requestAnimationFrame(function () {
+            updatePdpBarVisibility();
+            pdpBarScrollPending = false;
+        });
+    }, { passive: true });
+    window.addEventListener('resize', updatePdpBarVisibility);
+    updatePdpBarVisibility();
+}
+
 function selectedProductQuantity() {
     const input = document.getElementById('pdQty');
     const rawQuantity = input.value.trim();
@@ -1152,8 +1190,7 @@ function updateAvailableQuantity(available) {
     if (availableLabel) {
         availableLabel.textContent = pdMaxQty + (<?= $isPreOrder ? 'true' : 'false' ?> ? ' available for pre-order' : ' available');
     }
-    const stickyBar = document.getElementById('pdpBar');
-    if (stickyBar) stickyBar.hidden = pdMaxQty === 0;
+    updatePdpBarVisibility();
 
     if (pdMaxQty === 0) {
         controls.hidden = true;

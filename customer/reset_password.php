@@ -196,6 +196,7 @@ include __DIR__ . '/includes/header.php';
     <link rel="stylesheet" href="../assets/css/smiski.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/smiski.css') ?>">
     <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-pages.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
+    <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-motion.css') ?>">
 </head>
 
 <body>
@@ -249,12 +250,12 @@ include __DIR__ . '/includes/header.php';
                         <?= invalidAttr($errors, 'password') ?>
                         required
                         minlength="8"
-                        maxlength="12"
+                       
                         data-password-strength
                         data-password-rules="#resetPasswordRules"
                         data-msg-required="Please enter your new password."
                         data-msg-password-weak="Password does not meet the security requirements."
-                        data-msg-maxlength="Password must not exceed 12 characters."
+                       
                         autocomplete="new-password"
                         placeholder="Enter your new password"
                     >
@@ -272,7 +273,7 @@ include __DIR__ . '/includes/header.php';
 
                 </div>
                 <ul class="password-rules" id="resetPasswordRules">
-                    <li data-rule="length"><i class="fa-regular fa-circle"></i> 8-12 characters</li>
+                    <li data-rule="length"><i class="fa-regular fa-circle"></i> 8+ characters</li>
                     <li data-rule="uppercase"><i class="fa-regular fa-circle"></i> At least one uppercase letter</li>
                     <li data-rule="lowercase"><i class="fa-regular fa-circle"></i> At least one lowercase letter</li>
                     <li data-rule="number"><i class="fa-regular fa-circle"></i> At least one number</li>
@@ -293,7 +294,7 @@ include __DIR__ . '/includes/header.php';
                         class="input<?= invalidClass($errors, 'password_confirm') ?>"
                         <?= invalidAttr($errors, 'password_confirm') ?>
                         required
-                        maxlength="12"
+                       
                         data-msg-required="Please confirm your new password."
                         data-match="#password"
                         autocomplete="new-password"
@@ -323,6 +324,11 @@ include __DIR__ . '/includes/header.php';
 
 </main>
 
+<script>
+document.querySelector('form[action="reset_password.php"]').addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && event.target.tagName === 'INPUT') event.preventDefault();
+});
+</script>
 <script src="../assets/js/form-validation.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/form-validation.js') ?>"></script>
 <script src="../assets/js/password-toggle.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/password-toggle.js') ?>"></script>
 

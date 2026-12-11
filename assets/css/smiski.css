@@ -880,9 +880,8 @@ html[data-theme="glow"] .auth-page.registration-page { background: linear-gradie
 .registration-consent { grid-area: consent; }
 .registration-actions--contact { grid-area: actions; }
 .registration-consent .field-error { margin-left: 1.5rem; }
-.success-store-link, .registration-back { position: absolute; top: .85rem; left: .85rem; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border-radius: 50%; color: var(--glow-deep); text-decoration: none; transition: background-color .18s, transform .18s; }
-.registration-back { z-index: 1; padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
-.registration-back:focus-visible { outline: 2px solid var(--glow-deep); outline-offset: 3px; }
+.success-store-link { position: absolute; top: .85rem; left: .85rem; }
+.registration-back { position: static; z-index: 1; font: inherit; cursor: pointer; }
 .registration-submit { grid-area: submit; }
 .registration-actions--contact .registration-clear { grid-area: clear; }
 .registration-clear { width: 44px; height: 44px; min-width: 44px !important; padding: 0 !important; border-radius: 50%; display: grid; place-items: center; }
@@ -915,7 +914,6 @@ html[data-theme="glow"] .auth-page.registration-page { background: linear-gradie
 .success-wrap { min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; }
 .success-card { position: relative; text-align: center; width: 100%; max-width: 480px; padding: 2.6rem 2rem; background: var(--surface); border: 1px solid var(--line); border-radius: 28px; box-shadow: var(--shadow-lg); }
 .success-badge { width: 84px; height: 84px; margin: 0 auto 1.3rem; border-radius: 50%; display: grid; place-items: center; font-size: 2.2rem; background: var(--glow); color: #14210F; box-shadow: 0 0 0 8px rgba(126,217,87,.25), 0 0 34px rgba(126,217,87,.55); animation: glow-pulse 2.6s ease-in-out infinite; }
-.success-store-link:hover, .registration-back:hover { background: var(--surface-tint); transform: translateX(-2px); }
 @keyframes glow-pulse { 0%, 100% { box-shadow: 0 0 0 8px rgba(126,217,87,.22), 0 0 26px rgba(126,217,87,.4); } 50% { box-shadow: 0 0 0 12px rgba(126,217,87,.14), 0 0 44px rgba(126,217,87,.7); } }
 .receipt { margin: 1.5rem 0; padding: 1.1rem 1.2rem; border: 1.5px dashed var(--line-strong); border-radius: var(--r-md); background: var(--bg-alt); text-align: left; }
 .receipt .row { display: flex; justify-content: space-between; gap: 1rem; font-size: .92rem; padding: .3rem 0; color: var(--ink-soft); }

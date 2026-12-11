@@ -87,6 +87,7 @@
         var countEl = document.getElementById('savedCount');
         var toolbar = page.querySelector('.saved-toolbar');
         var empty = document.getElementById('savedEmpty');
+        var browsePill = document.getElementById('savedBrowsePill');
         var focusTarget = null;
         if (item) {
             var next = item.nextElementSibling;
@@ -98,7 +99,12 @@
             if (next) {
                 focusTarget = next.querySelector('.saved-remove') || next.querySelector('a, button');
             }
-            item.classList.add('is-removing');
+            item.style.height = item.getBoundingClientRect().height + 'px';
+            item.style.overflow = 'hidden';
+            window.requestAnimationFrame(function () {
+                item.classList.add('is-removing');
+            });
+            var removalDelay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260;
             setTimeout(function () {
                 if (item.parentNode) {
                     item.parentNode.removeChild(item);
@@ -109,6 +115,9 @@
                     countEl.textContent = total + ' saved product' + (total === 1 ? '' : 's');
                 }
                 page.setAttribute('data-count', String(total));
+                if (browsePill) {
+                    browsePill.hidden = total === 0;
+                }
                 if (remaining === 0) {
                     if (grid && grid.parentNode) {
                         grid.parentNode.removeChild(grid);
@@ -127,7 +136,7 @@
                     focusTarget.focus();
                 }
                 applySavedControls();
-            }, 260);
+            }, removalDelay);
         }
     }
 

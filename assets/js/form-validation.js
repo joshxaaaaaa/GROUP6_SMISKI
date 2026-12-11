@@ -8,7 +8,7 @@
         phone: 'Please enter a valid phone number using numbers only. (7 to 15 digits)',
         phoneKey: 'Only numbers (0-9) are allowed.',
         passwordShort: 'Password must be at least 8 characters long.',
-        passwordWeak: 'Use 8-12 characters with uppercase and lowercase letters, a number, and one of ! @ # $ % ^ & * _ -. Avoid common words and sequences.',
+        passwordWeak: 'Use 8+ characters with uppercase and lowercase letters, a number, and one of ! @ # $ % ^ & * _ -. Avoid common words and sequences.',
         mismatch: 'Passwords do not match. Please try again.',
         tooLong: 'Your message exceeds the maximum allowed character limit.',
         number: 'Please enter a valid number.',
@@ -43,7 +43,7 @@
 
     function passwordRuleState(value) {
         return {
-            length: value.length >= 8 && value.length <= 12,
+            length: value.length >= 8,
             uppercase: /[A-Z]/.test(value),
             lowercase: /[a-z]/.test(value),
             number: /[0-9]/.test(value),
@@ -96,6 +96,7 @@
             if (target) return target;
         }
         var parent = el.parentElement;
+        if (parent && parent.classList.contains('input-wrap')) return parent;
         if (parent && parent.children.length > 1 && /relative/.test(parent.getAttribute('style') || '') && parent.tagName === 'DIV') {
             return parent;
         }
@@ -290,6 +291,47 @@
         });
     }
 
+    function setupInputMask(el) {
+        var mask = el.dataset.inputMask;
+        if (!mask || el._fvInputMask) return;
+
+        var maxDigits = mask === 'card-number' ? 19
+            : mask === 'card-expiry' ? 4
+                : parseInt(el.dataset.maskMax || el.getAttribute('maxlength') || '0', 10);
+        if (!['digits', 'card-number', 'card-expiry'].includes(mask)) return;
+        el._fvInputMask = true;
+        el.setAttribute('inputmode', 'numeric');
+
+        var maskInput = function () {
+            var oldValue = el.value;
+            var oldCaret = typeof el.selectionStart === 'number' ? el.selectionStart : oldValue.length;
+            var digitsBeforeCaret = oldValue.slice(0, oldCaret).replace(/\D/g, '').length;
+            var digits = oldValue.replace(/\D/g, '');
+            if (maxDigits > 0) digits = digits.slice(0, maxDigits);
+
+            var formatted = digits;
+            if (mask === 'card-number') {
+                formatted = digits.replace(/(.{4})/g, '$1 ').trim();
+            } else if (mask === 'card-expiry' && digits.length >= 2) {
+                formatted = digits.slice(0, 2) + '/' + digits.slice(2);
+            }
+
+            if (formatted === oldValue) return;
+            el.value = formatted;
+            if (typeof el.setSelectionRange !== 'function') return;
+
+            var caret = 0;
+            var digitsAtCaret = 0;
+            while (caret < formatted.length && digitsAtCaret < digitsBeforeCaret) {
+                if (/[0-9]/.test(formatted.charAt(caret))) digitsAtCaret++;
+                caret++;
+            }
+            el.setSelectionRange(caret, caret);
+        };
+        el.addEventListener('input', maskInput);
+        maskInput();
+    }
+
     function setupCounter(el) {
         var max = parseInt(el.getAttribute('maxlength') || '0', 10);
         if (!max || el._fvCounter) return;
@@ -345,6 +387,7 @@
 
         fields(form).forEach(function (el) {
             if (el.dataset.phoneInput !== undefined) setupPhone(el);
+            if (el.dataset.inputMask !== undefined) setupInputMask(el);
             if (el.dataset.passwordStrength !== undefined) setupPasswordRules(el);
             if (el.tagName === 'TEXTAREA' && el.dataset.counter !== undefined) setupCounter(el);
 
@@ -402,6 +445,7 @@
             if (method === 'post' || form.dataset.validate !== undefined) setupForm(form);
         });
         Array.prototype.forEach.call(scope.querySelectorAll('input[data-phone-input]'), setupPhone);
+        Array.prototype.forEach.call(scope.querySelectorAll('input[data-input-mask]'), setupInputMask);
     }
 
     window.addEventListener('pageshow', function (e) {

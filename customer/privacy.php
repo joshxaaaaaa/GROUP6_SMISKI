@@ -18,6 +18,7 @@ include __DIR__ . '/includes/header.php';
     <link rel="stylesheet" href="../assets/css/smiski.css">
     <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-pages.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
+    <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-motion.css') ?>">
 </head>
 <body>
 <header class="policy-header">

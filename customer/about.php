@@ -1,42 +1,14 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
-$db = getDB();
-$figureStmt = $db->query("SELECT p.name, p.image
-                          FROM products p
-                          WHERE p.status = 'active'
-                            AND p.image IS NOT NULL
-                            AND p.image <> ''
-                            AND p.name NOT LIKE '%Bundle Series'
-                          ORDER BY p.id ASC
-                          LIMIT 3");
-$aboutFigures = $figureStmt->fetchAll(PDO::FETCH_ASSOC);
-
-$seriesFigureStmt = $db->query("SELECT p.name, p.image, p.category_id
-                                FROM products p
-                                WHERE p.status = 'active'
-                                  AND p.image IS NOT NULL
-                                  AND p.image <> ''
-                                  AND p.category_id IS NOT NULL
-                                  AND p.name NOT LIKE '%Bundle Series'
-                                ORDER BY p.category_id ASC, p.id ASC");
-$storyFigures = [];
-foreach ($seriesFigureStmt->fetchAll(PDO::FETCH_ASSOC) as $seriesFigure) {
-    if (!isset($storyFigures[$seriesFigure['category_id']])) {
-        $storyFigures[$seriesFigure['category_id']] = $seriesFigure;
-    }
-    if (count($storyFigures) === 3) {
-        break;
-    }
-}
-$storyFigures = array_values($storyFigures);
+$aboutHeroLogo = '../assets/ecommerce-logo.png';
 
 $teamDir = __DIR__ . '/../assets/team/';
 $teamMembers = [];
 foreach ([
     ['Anajoy Abila', 'Project Manager', 'Anajoy_Abila'],
-    ['Kisha Mae Opiña', 'UI/UX Developer / Frontend Developer', 'Kisha_Mae_Opiña'],
+    ['Kisha Mae Opiña', 'UI/UX / Frontend Developer', 'Kisha_Mae_Opiña'],
     ['Joshua Abalo', 'Backend Developer', 'Abalo_Joshua'],
-    ['Jhayciel Santiago', 'Backend Developer', 'Jhayciel_Santiago'],
+    ['Jhayciel Santiago', 'Full-Stack Developer / UI/UX', 'Jhayciel_Santiago'],
     ['Arvelyn Jawili', 'QA Tester', 'Arvelyn_Jawili'],
     ['Rhaine Cyrel Valera', 'Documentation', 'Rhaine_Cyrel_Valera'],
 ] as [$memberName, $memberRole, $fileBase]) {
@@ -56,9 +28,14 @@ include __DIR__ . '/includes/header.php';
 <div class="container about-page">
 
     <section class="about-hero">
-        <img class="about-hero-logo" src="../assets/ecommerce-logo.png" alt="Project Smiski logo">
-        <h1>About Project Smiski</h1>
-        <p>Little glow-in-the-dark friends for your everyday spaces.</p>
+        <div class="about-hero-figure">
+            <img src="<?= htmlspecialchars($aboutHeroLogo) ?>" alt="Project Smiski logo">
+        </div>
+        <div class="about-hero-copy">
+            <span class="about-eyebrow">Our story</span>
+            <h1>About Project Smiski</h1>
+            <p>Little glow-in-the-dark friends for your everyday spaces.</p>
+        </div>
     </section>
 
     <section class="about-story about-section" aria-labelledby="aboutStoryTitle">
@@ -67,18 +44,10 @@ include __DIR__ . '/includes/header.php';
             <p>Project Smiski began as a personal fascination with companion figures, the kind that peek out from bookshelves, desk corners and potted plants.</p>
             <p>Our mission is to share that joy with fellow collectors through authentic figures that turn ordinary spaces into magical hiding spots.</p>
         </div>
-        <div class="about-story-shelf" aria-hidden="true">
-            <div class="about-story-glow"></div>
-            <div class="about-story-figures">
-                <?php foreach ($storyFigures as $figure): ?>
-                    <img src="../<?= htmlspecialchars($figure['image']) ?>" alt="" loading="lazy">
-                <?php endforeach; ?>
-                <?php if (empty($storyFigures)): ?>
-                    <i class="fa-solid fa-ghost"></i>
-                <?php endif; ?>
-            </div>
-            <span class="about-story-ledge"></span>
-        </div>
+        <picture class="about-story-art">
+            <img class="about-story-light" src="../assets/about/story-light.png" alt="Three glowing Smiski figures playing around a stack of books, a potted plant and a glass bookend" loading="lazy">
+            <img class="about-story-dark" src="../assets/about/story-dark.png" alt="Three glowing Smiski figures playing around a stack of books, a potted plant and a glass bookend" loading="lazy">
+        </picture>
     </section>
 
     <section class="about-section" aria-labelledby="aboutBenefitsTitle">
@@ -127,19 +96,17 @@ include __DIR__ . '/includes/header.php';
     </section>
 
     <section class="about-contact" aria-labelledby="aboutContactTitle">
-        <div class="about-contact-figure" aria-hidden="true">
-            <?php if (!empty($aboutFigures[1]['image'])): ?>
-                <img src="../<?= htmlspecialchars($aboutFigures[1]['image']) ?>" alt="" loading="lazy">
-            <?php else: ?>
-                <i class="fa-solid fa-ghost"></i>
-            <?php endif; ?>
-        </div>
+        <picture class="about-contact-figure" aria-hidden="true">
+            <img class="about-contact-light" src="../assets/about/contact-light.jpeg" alt="" loading="lazy">
+            <img class="about-contact-dark" src="../assets/about/contact-dark.jpeg" alt="" loading="lazy">
+        </picture>
         <div class="about-contact-copy">
             <h2 id="aboutContactTitle">Have a question?</h2>
             <p>Ask us about a series, an order or a figure you're looking for.</p>
         </div>
-        <button type="button" class="btn btn-primary about-contact-button" onclick="openContactPane()">Contact Us</button>
+        <button type="button" class="btn btn-primary about-contact-button" onclick="openContactPane()"><span>Contact Us</span></button>
     </section>
 </div>
 
+<script src="../assets/js/about-page.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/about-page.js') ?>"></script>
 <?php include __DIR__ . '/includes/footer.php'; ?>

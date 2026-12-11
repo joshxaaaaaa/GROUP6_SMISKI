@@ -63,7 +63,7 @@ include __DIR__ . '/includes/filter-bar.php';
         <h1>Consent history</h1>
         <p>Customer #<?= (int)$customer['id'] ?> · <?= htmlspecialchars($customer['full_name'], ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars($customer['email'], ENT_QUOTES, 'UTF-8') ?></p>
     </div>
-    <a class="btn btn-secondary" href="customers.php"><i class="fa-solid fa-arrow-left"></i> Back to customers</a>
+    <a class="btn btn-secondary aqua-back-button" href="customers.php"><i class="fa-solid fa-arrow-left"></i> Back to customers</a>
 </div>
 
 <form method="get" action="customer_consents.php" class="filter-bar" role="search" aria-label="Search consent history">

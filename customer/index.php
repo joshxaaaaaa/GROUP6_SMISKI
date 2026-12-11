@@ -33,7 +33,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
                 $_SESSION['contact_flash_success'] = 'Your message has been sent successfully.';
                 if ($returnToMessages) {
                     $_SESSION['support_flash_success'] = 'Message sent. Ticket #' . $newTicketId . ' was created.';
-                    unset($_SESSION['contact_flash_success']);
                 }
             } catch (Exception $e) {
                 setFormState('contact', [], $values);
@@ -56,23 +55,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
     exit;
 }
 
-$catStmt = $db->query("SELECT * FROM categories WHERE status = 'active' ORDER BY LOWER(name) ASC");
+$catStmt = $db->query("SELECT c.* FROM categories c WHERE c.status = 'active' OR EXISTS (SELECT 1 FROM products p WHERE p.category_id = c.id AND p.status = 'active') ORDER BY LOWER(c.name) ASC");
 $categories = $catStmt->fetchAll();
-$seriesLabels = [
-    '@Work Series' => '@Work',
-    'Bath Series' => 'Bath',
-    'Bed Series' => 'Bed',
-    'Birthday Series' => 'Birthday',
-    'Bundle Series' => 'Bundle',
-    'Construction Series' => 'Construction',
-    'Dressing Series' => 'Dressing',
-    'Exercising Series' => 'Exercising',
-];
 $seriesOptions = [];
 foreach ($categories as $category) {
-    if (isset($seriesLabels[$category['name']])) {
-        $seriesOptions[(int)$category['id']] = $seriesLabels[$category['name']];
-    }
+    $categoryName = trim((string)$category['name']);
+    $seriesLabel = preg_replace('/\s+Series$/iu', '', $categoryName);
+    $seriesOptions[(int)$category['id']] = $seriesLabel !== null && $seriesLabel !== ''
+        ? $seriesLabel
+        : $categoryName;
 }
 
 $filterNotice = '';
@@ -210,10 +201,21 @@ include __DIR__ . '/includes/header.php';
     <div id="productResults" class="product-results" aria-busy="false">
         <?php if (empty($products)): ?>
             <div class="card empty-state">
-                <div class="es-icon"><i class="fa-solid fa-box-open"></i></div>
-                <h3>No products found</h3>
-                <p>Try changing your search terms or series.</p>
-                <a href="index.php" class="btn btn-primary clear-filters">Clear filters</a>
+                <picture class="empty-search-art" aria-hidden="true">
+                    <img class="empty-search-light" src="../assets/catalog/empty-search-light.jpeg" alt="">
+                    <img class="empty-search-dark" src="../assets/catalog/empty-search-dark.jpeg" alt="">
+                </picture>
+                <h3>No figures found</h3>
+                <p>
+                    <?php if ($search !== ''): ?>
+                        We couldn't find a match for &ldquo;<?= htmlspecialchars($search, ENT_QUOTES, 'UTF-8') ?>&rdquo;. Try another name or series.
+                    <?php elseif ($selectedCategory > 0): ?>
+                        We couldn't find any figures in this series. Try another series.
+                    <?php else: ?>
+                        No figures are available right now. Please try again later.
+                    <?php endif; ?>
+                </p>
+                <a href="index.php" class="btn btn-primary clear-filters"><span>Reset filters</span></a>
             </div>
         <?php else: ?>
             <div class="product-grid">

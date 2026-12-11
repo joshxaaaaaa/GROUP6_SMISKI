@@ -7,7 +7,7 @@ const MSG_EMAIL_TAKEN       = 'This email address is already registered.';
 const MSG_PHONE             = 'Please enter a valid phone number using numbers only.';
 const MSG_PASSWORD_SHORT    = 'Password must be at least 8 characters long.';
 const MSG_PASSWORD_LONG     = 'Password must not exceed 12 characters.';
-const MSG_PASSWORD_WEAK     = 'Use 8-12 characters with uppercase and lowercase letters, a number, and one of ! @ # $ % ^ & * _ -. Avoid common words and sequences.';
+const MSG_PASSWORD_WEAK     = 'Use 8+ characters with uppercase and lowercase letters, a number, and one of ! @ # $ % ^ & * _ -. Avoid common words and sequences.';
 const MSG_PASSWORD_MISMATCH = 'Passwords do not match. Please try again.';
 const MSG_LOGIN_FAILED      = 'Invalid email or password.';
 const MSG_QUANTITY          = 'Please enter a valid quantity greater than zero.';
@@ -736,8 +736,6 @@ class Validator {
             $this->addError($field, $messages['required'] ?? MSG_REQUIRED);
         } elseif (strlen($value) < 8) {
             $this->addError($field, $messages['short'] ?? MSG_PASSWORD_SHORT);
-        } elseif (strlen($value) > 12) {
-            $this->addError($field, $messages['long'] ?? MSG_PASSWORD_LONG);
         } elseif (!preg_match('/^[A-Za-z0-9!@#$%^&*_-]+$/D', $value)
             || !preg_match('/[A-Z]/', $value)
             || !preg_match('/[a-z]/', $value)

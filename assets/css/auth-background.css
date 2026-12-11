@@ -1,0 +1,306 @@
+.auth-page.login-page,
+.auth-page.registration-page {
+    position: relative;
+    isolation: isolate;
+    background: transparent;
+}
+
+html[data-theme="glow"] .auth-page.login-page,
+html[data-theme="glow"] .auth-page.registration-page {
+    background: transparent;
+}
+
+.auth-page.login-page > .auth-background,
+.auth-page.registration-page > .auth-background {
+    position: fixed;
+    z-index: 0;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.auth-page.login-page > .auth-theme,
+.auth-page.registration-page > .auth-theme {
+    position: fixed;
+    z-index: 20;
+    top: 16px;
+    left: 16px;
+    right: auto;
+}
+
+.auth-bg-artboard {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(108vw, 192vh);
+    aspect-ratio: 16 / 9;
+    transform: translate(-50%, -50%);
+    animation: auth-bg-scene-drift 24s ease-in-out infinite alternate;
+    will-change: transform;
+    pointer-events: none;
+}
+
+.auth-bg-base,
+.auth-bg-wave,
+.auth-bg-theme-tint,
+.auth-bg-glow,
+.auth-bg-bubble {
+    position: absolute;
+    pointer-events: none;
+}
+
+.auth-bg-base {
+    z-index: 0;
+    inset: 0;
+    background: url("../auth/auth-bg-base.webp") center / 100% 100% no-repeat;
+}
+
+.auth-bg-wave {
+    z-index: 1;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    will-change: transform;
+}
+
+.auth-bg-wave--top-left {
+    top: 0;
+    left: 0;
+    width: 59.375%;
+    height: 58.333%;
+    transform-origin: top left;
+    background-image: url("../auth/auth-wave-top-left.webp");
+    animation: auth-bg-wave-top-left 12s ease-in-out infinite alternate;
+}
+
+.auth-bg-wave--bottom-right {
+    top: 45.767%;
+    left: 43.75%;
+    width: 56.25%;
+    height: 54.233%;
+    transform-origin: bottom right;
+    background-image: url("../auth/auth-wave-bottom-right.webp");
+    animation: auth-bg-wave-bottom-right 15s ease-in-out infinite alternate;
+}
+
+.auth-bg-theme-tint {
+    z-index: 2;
+    inset: 0;
+    background: rgba(14, 20, 17, .76);
+    opacity: 0;
+}
+
+html[data-theme="glow"] .auth-bg-theme-tint {
+    opacity: 1;
+}
+
+.auth-bg-glow {
+    z-index: 3;
+    top: 50%;
+    left: 50%;
+    width: 520px;
+    height: 520px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(201, 234, 114, .34) 0%, rgba(201, 234, 114, .2) 38%, rgba(201, 234, 114, 0) 72%);
+    opacity: .5;
+    transform: translate(-50%, -50%);
+    animation: auth-bg-glow-pulse 8s ease-in-out infinite;
+    will-change: transform, opacity;
+}
+
+.auth-bg-bubble {
+    z-index: 4;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    will-change: transform;
+}
+
+.auth-bg-bubble--top-right-small {
+    top: 7.143%;
+    left: 81.324%;
+    width: 5.06%;
+    height: 8.466%;
+    background-image: url("../auth/auth-bubble-top-right-small.webp");
+    animation: auth-bg-bubble-small 8s ease-in-out infinite;
+}
+
+.auth-bg-bubble--top-right-large {
+    top: 12.566%;
+    left: 85.268%;
+    width: 8.333%;
+    height: 15.212%;
+    background-image: url("../auth/auth-bubble-top-right-large.webp");
+    animation: auth-bg-bubble-large 8s ease-in-out -4s infinite;
+}
+
+.auth-bg-bubble--bottom-left-small {
+    top: 67.196%;
+    left: 14.062%;
+    width: 4.985%;
+    height: 8.995%;
+    background-image: url("../auth/auth-bubble-bottom-left-small.webp");
+    animation: auth-bg-bubble-small 8s ease-in-out infinite;
+}
+
+.auth-bg-bubble--bottom-left-large {
+    top: 75.265%;
+    left: 5.804%;
+    width: 9%;
+    height: 16.667%;
+    background-image: url("../auth/auth-bubble-bottom-left-large.webp");
+    animation: auth-bg-bubble-large 8s ease-in-out -4s infinite;
+}
+
+.auth-page.login-page > .auth-card,
+.auth-page.registration-page > .auth-card {
+    position: relative;
+    z-index: 2;
+}
+
+@keyframes auth-bg-scene-drift {
+    from {
+        transform: translate(-50%, -50%) scale(1);
+    }
+
+    to {
+        transform: translate(calc(-50% - 12px), calc(-50% + 8px)) scale(1.06);
+    }
+}
+
+@keyframes auth-bg-wave-top-left {
+    from {
+        transform: translate(0, 0) scale(1) rotate(0);
+    }
+
+    to {
+        transform: translate(34px, 22px) scale(1.06) rotate(1.2deg);
+    }
+}
+
+@keyframes auth-bg-wave-bottom-right {
+    from {
+        transform: translate(0, 0) scale(1) rotate(0);
+    }
+
+    to {
+        transform: translate(-34px, -22px) scale(1.06) rotate(-1.2deg);
+    }
+}
+
+@keyframes auth-bg-glow-pulse {
+    0%,
+    100% {
+        opacity: .5;
+        transform: translate(-50%, -50%) scale(1);
+    }
+
+    50% {
+        opacity: .85;
+        transform: translate(-50%, -50%) scale(1.12);
+    }
+}
+
+@keyframes auth-bg-bubble-small {
+    0%,
+    50%,
+    100% {
+        transform: translateY(0);
+    }
+
+    25% {
+        transform: translateY(-8px);
+    }
+
+    75% {
+        transform: translateY(8px);
+    }
+}
+
+@keyframes auth-bg-bubble-large {
+    0%,
+    50%,
+    100% {
+        transform: translateY(0);
+    }
+
+    25% {
+        transform: translateY(10px);
+    }
+
+    75% {
+        transform: translateY(-10px);
+    }
+}
+
+@media (max-width: 900px), (orientation: portrait) {
+    .auth-page.login-page,
+    .auth-page.registration-page {
+        box-sizing: border-box;
+        min-height: 100vh;
+        min-height: 100svh;
+        padding: 128px 16px 120px;
+    }
+
+    .auth-bg-artboard {
+        transform: translate(-50%, -50%);
+        animation: none;
+        will-change: auto;
+    }
+
+    .registration-page .auth-card.register-card {
+        max-height: calc(100svh - 248px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    .auth-bg-bubble--top-right-large {
+        top: calc(50% - 50vh + 12px);
+        left: calc(50% + 50vw - 84px);
+        width: 64px;
+        height: 64px;
+    }
+
+    .auth-bg-bubble--top-right-small {
+        top: calc(50% - 50vh + 76px);
+        left: calc(50% + 50vw - 146px);
+        width: 44px;
+        height: 44px;
+    }
+
+    .auth-bg-bubble--bottom-left-large {
+        top: calc(50% + 50vh - 8px - 68px);
+        left: calc(50% - 50vw + 20px);
+        width: 68px;
+        height: 68px;
+    }
+
+    .auth-bg-bubble--bottom-left-small {
+        top: calc(50% + 50vh - 38px - 44px);
+        left: calc(50% - 50vw + 106px);
+        width: 44px;
+        height: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-bg-artboard,
+    .auth-bg-wave,
+    .auth-bg-glow,
+    .auth-bg-bubble {
+        animation: none !important;
+        will-change: auto;
+    }
+
+    .auth-bg-artboard {
+        transform: translate(-50%, -50%);
+    }
+
+    .auth-bg-glow {
+        transform: translate(-50%, -50%);
+    }
+
+    .auth-bg-bubble {
+        transform: none;
+    }
+}

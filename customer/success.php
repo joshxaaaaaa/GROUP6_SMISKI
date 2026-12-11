@@ -19,12 +19,13 @@ $pageTitle = 'Order placed - Project Smiski';
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="../assets/css/smiski.css">
     <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-pages.css') ?>">
+    <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-motion.css') ?>">
 </head>
 <body>
 
 <main class="success-wrap">
     <div class="success-card">
-        <a href="home.php" class="success-store-link" aria-label="Back to the store" title="Back to the store">
+        <a href="home.php" class="success-store-link aqua-back-button" aria-label="Back to the store" title="Back to the store">
             <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
         </a>
 

@@ -177,6 +177,11 @@ if (!isSavedListCustomer()) {
 }
 
 $userId = (int)$_SESSION['user_id'];
+$savedCartFlash = $_SESSION['saved_cart_flash'] ?? null;
+unset($_SESSION['saved_cart_flash']);
+if (!is_array($savedCartFlash) || !in_array($savedCartFlash['type'] ?? '', ['success', 'error'], true) || !is_string($savedCartFlash['message'] ?? null)) {
+    $savedCartFlash = null;
+}
 $pageError = '';
 $savedRemovedNotice = $_SESSION['saved_removed_flash'] ?? '';
 unset($_SESSION['saved_removed_flash']);
@@ -235,13 +240,19 @@ $savedSeriesOptions = array_values($savedSeriesOptions);
 $pageTitle = $pageTitle ?? 'Project Smiski';
 include __DIR__ . '/includes/header.php';
 ?>
-<div class="container saved-page-shell">
+<div class="container saved-page-shell account-activity-shell">
     <div class="page-head saved-page-head">
         <div>
             <h1>Saved List</h1>
             <p>Prices and stock are always up to date.</p>
         </div>
+        <?php if ($savedCount > 0): ?>
+            <a href="index.php" id="savedBrowsePill" class="btn btn-secondary saved-browse-pill">Browse products</a>
+        <?php endif; ?>
     </div>
+    <?php if ($savedCartFlash !== null): ?>
+        <?= alertBox($savedCartFlash['type'], $savedCartFlash['message']) ?>
+    <?php endif; ?>
     <?php if ($pageError !== ''): ?>
         <div class="saved-page-error"><?= alertBox('error', $pageError) ?></div>
     <?php else: ?>
@@ -276,6 +287,14 @@ include __DIR__ . '/includes/header.php';
                         </select>
                     </div>
                 </div>
+                <form method="POST" action="cart.php" class="saved-add-all-form">
+                    <?= csrfField() ?>
+                    <input type="hidden" name="action" value="add_saved_products">
+                    <button type="submit" class="btn btn-primary account-aqua-cta">
+                        <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
+                        Add all available to cart
+                    </button>
+                </form>
             </div>
 
             <div class="saved-filter-empty" id="savedFilterEmpty" hidden role="status">
@@ -283,8 +302,11 @@ include __DIR__ . '/includes/header.php';
                 <button type="button" class="btn btn-secondary btn-sm" id="savedClearFilters">Clear filters</button>
             </div>
 
-            <div class="card empty-state saved-empty" id="savedEmpty"<?= $savedCount > 0 ? ' hidden' : '' ?>>
-                <div class="es-icon"><i class="fa-regular fa-heart" aria-hidden="true"></i></div>
+            <div class="card empty-state saved-empty account-empty-state" id="savedEmpty"<?= $savedCount > 0 ? ' hidden' : '' ?>>
+                <div class="account-empty-mascot" aria-hidden="true">
+                    <img class="account-empty-light" src="../assets/account-activity/empty-saved-list-light.webp" alt="" width="768" height="768">
+                    <img class="account-empty-dark" src="../assets/account-activity/empty-saved-list-dark.webp" alt="" width="768" height="768">
+                </div>
                 <h3>Your saved list is empty</h3>
                 <p>Save a figure to keep it here for later.</p>
                 <a href="index.php" class="btn btn-primary"><i class="fa-solid fa-store" aria-hidden="true"></i> Browse products</a>

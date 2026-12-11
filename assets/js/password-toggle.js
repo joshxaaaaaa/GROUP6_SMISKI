@@ -12,9 +12,17 @@
         }
     }
 
+    function inputFor(button) {
+        const id = button.getAttribute('aria-controls');
+        const byId = id ? document.getElementById(id) : null;
+        if (byId instanceof HTMLInputElement) return byId;
+        const wrap = button.parentElement;
+        return wrap ? wrap.querySelector('input') : null;
+    }
+
     function hideShownPasswords(root) {
         root.querySelectorAll('button.input-eye[aria-pressed="true"]').forEach(function (button) {
-            const input = button.previousElementSibling;
+            const input = inputFor(button);
             if (input instanceof HTMLInputElement) {
                 updateToggle(button, input, false);
             }
@@ -27,7 +35,7 @@
         const button = event.target.closest('button.input-eye');
         if (!button) return;
 
-        const input = button.previousElementSibling;
+        const input = inputFor(button);
         if (!(input instanceof HTMLInputElement) || (input.type !== 'password' && input.type !== 'text')) return;
 
         const selectionStart = input.selectionStart;

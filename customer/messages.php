@@ -12,7 +12,8 @@ $userId = $isLoggedIn ? (int)$_SESSION['user_id'] : 0;
 
 $messageSuccess = $_SESSION['support_flash_success'] ?? '';
 $messageError = $_SESSION['support_flash_error'] ?? '';
-unset($_SESSION['support_flash_success'], $_SESSION['support_flash_error']);
+$contactSuccess = $_SESSION['contact_flash_success'] ?? '';
+unset($_SESSION['support_flash_success'], $_SESSION['support_flash_error'], $_SESSION['contact_flash_success']);
 $contactFormState = takeFormState('contact');
 $contactReturnTo = 'messages.php';
 $formSubject = '';
@@ -117,7 +118,7 @@ if ($isLoggedIn && $myMessages && isCustomerLoggedIn() && !isAdminLoggedIn()) {
 $pageTitle = $pageTitle ?? 'Project Smiski';
 include __DIR__ . '/includes/header.php';
 ?>
-<div class="container sp">
+<div class="container sp account-activity-shell">
 
     <div class="sp-head">
         <div class="sp-head-text">
@@ -130,7 +131,7 @@ include __DIR__ . '/includes/header.php';
         <div class="sp-confirm" role="status" id="spConfirm">
             <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
             <span><?= htmlspecialchars($messageSuccess) ?></span>
-            <button type="button" class="sp-confirm-close" id="spConfirmClose" aria-label="Dismiss message"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <button type="button" class="sp-confirm-close aqua-close-orb" id="spConfirmClose" aria-label="Dismiss message"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
     <?php endif; ?>
 
@@ -149,11 +150,14 @@ include __DIR__ . '/includes/header.php';
             <a href="login.php" class="btn btn-primary"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Log in</a>
         </div>
     <?php elseif (empty($myMessages)): ?>
-        <div class="card empty-state sp-empty-state">
-            <div class="es-icon"><i class="fa-regular fa-comments" aria-hidden="true"></i></div>
+        <div class="card empty-state sp-empty-state account-empty-state">
+            <div class="account-empty-mascot" aria-hidden="true">
+                <img class="account-empty-light" src="../assets/account-activity/empty-messages-light.webp" alt="" width="768" height="768">
+                <img class="account-empty-dark" src="../assets/account-activity/empty-messages-dark.webp" alt="" width="768" height="768">
+            </div>
             <h3>No messages yet</h3>
             <p>Questions about a series, an order, or a delivery? Send us a note and we'll reply here.</p>
-            <button type="button" onclick="openContactPane()" class="btn btn-primary"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> New message</button>
+            <button type="button" onclick="openContactPane()" class="btn btn-primary account-aqua-cta"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> New message</button>
         </div>
     <?php else: ?>
         <div class="sp-tabs" role="tablist" aria-label="Filter tickets by status">

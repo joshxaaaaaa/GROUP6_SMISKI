@@ -155,11 +155,11 @@ function sendVerificationOTP(
         $mail->isHTML(true);
         $mail->Subject = 'Verify Your Project Smiski Account';
         $mail->addEmbeddedImage(
-            __DIR__ . '/../assets/ecommerce-logo.jpg',
+            __DIR__ . '/../assets/ecommerce-logo.png',
             'project-smiski-logo',
-            'ecommerce-logo.jpg',
+            'ecommerce-logo.png',
             'base64',
-            'image/jpeg'
+            'image/png'
         );
 
         $safeName = htmlspecialchars($customerName, ENT_QUOTES, 'UTF-8');

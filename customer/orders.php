@@ -336,7 +336,7 @@ include __DIR__ . '/includes/header.php';
             . '</time>';
     };
 ?>
-<div class="container orders-page">
+<div class="container orders-page account-activity-shell">
 
     <div class="page-head orders-page-head">
         <div>
@@ -383,14 +383,17 @@ include __DIR__ . '/includes/header.php';
     <?php endif; ?>
 
     <?php if (empty($orders)): ?>
-        <div class="card empty-state">
-            <div class="es-icon"><i class="fa-solid fa-receipt"></i></div>
+        <div class="card empty-state account-empty-state">
+            <div class="account-empty-mascot" aria-hidden="true">
+                <img class="account-empty-light" src="../assets/account-activity/empty-orders-light.webp" alt="" width="768" height="768">
+                <img class="account-empty-dark" src="../assets/account-activity/empty-orders-dark.webp" alt="" width="768" height="768">
+            </div>
             <h3>No orders found</h3>
             <p><?= $statusFilter !== '' ? 'You have no orders with this status.' : (isset($_SESSION['user_id']) ? "You haven't placed any orders yet." : "Log in to see your orders, or enter an order number above to track a package.") ?></p>
             <?php if ($statusFilter !== ''): ?>
                 <a href="orders.php" class="btn btn-secondary">Show all orders</a>
             <?php endif; ?>
-            <a href="index.php" class="btn btn-primary btn-lg"><i class="fa-solid fa-store"></i> Browse the catalog</a>
+            <a href="index.php" class="btn btn-primary btn-lg account-aqua-cta"><i class="fa-solid fa-store"></i> Browse the catalog</a>
         </div>
     <?php else: ?>
 

@@ -595,7 +595,7 @@ function getCustomerReviews($customerId, $limit = 10, $offset = 0) {
     try {
         $limit = max(1, min(100, (int)$limit));
         $offset = max(0, (int)$offset);
-        $stmt = getDB()->prepare("SELECT r.*, p.name AS product_name, p.status AS product_status
+        $stmt = getDB()->prepare("SELECT r.*, p.name AS product_name, p.image AS product_image, p.status AS product_status
             FROM product_reviews r
             INNER JOIN products p ON p.id = r.product_id
             WHERE r.customer_id = ?

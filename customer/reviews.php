@@ -32,7 +32,7 @@ $reviewPhotos = getReviewPhotosByReviewIds(array_column($reviews, 'id'));
 $pageTitle = $pageTitle ?? 'Project Smiski';
 include __DIR__ . '/includes/header.php';
 ?>
-<div class="container narrow">
+<div class="container account-activity-shell reviews-page">
     <div class="page-head">
         <div>
             <h1>My reviews</h1>
@@ -41,11 +41,14 @@ include __DIR__ . '/includes/header.php';
     </div>
 
     <?php if (!$reviews): ?>
-        <section class="card empty-state">
-            <div class="es-icon"><i class="fa-regular fa-star"></i></div>
+        <section class="card empty-state account-empty-state">
+            <div class="account-empty-mascot" aria-hidden="true">
+                <img class="account-empty-light" src="../assets/account-activity/empty-reviews-light.webp" alt="" width="768" height="768">
+                <img class="account-empty-dark" src="../assets/account-activity/empty-reviews-dark.webp" alt="" width="768" height="768">
+            </div>
             <h3>No reviews yet</h3>
             <p>After an order is delivered, you can rate the products from your order history.</p>
-            <a href="orders.php" class="btn btn-primary">View delivered orders</a>
+            <a href="orders.php?status=delivered" class="btn btn-primary account-aqua-cta">View delivered orders</a>
         </section>
     <?php else: ?>
         <div class="customer-review-list">
@@ -59,13 +62,22 @@ include __DIR__ . '/includes/header.php';
                 ?>
                 <article class="card customer-review-card">
                     <div class="review-top">
-                        <div>
+                        <div class="customer-review-identity">
+                            <span class="customer-review-thumb-well" aria-hidden="true">
+                                <?php if (!empty($review['product_image'])): ?>
+                                    <img src="../<?= htmlspecialchars($review['product_image'], ENT_QUOTES, 'UTF-8') ?>" alt="" loading="lazy">
+                                <?php else: ?>
+                                    <i class="fa-solid fa-box-open"></i>
+                                <?php endif; ?>
+                            </span>
+                            <span class="customer-review-product-copy">
                             <a class="customer-review-product" href="product.php?id=<?= (int)$review['product_id'] ?><?= !empty($review['order_id']) ? '&order_id=' . (int)$review['order_id'] : '' ?>#reviews"><?= htmlspecialchars($review['product_name']) ?></a>
                             <div class="faint" style="font-size:.82rem;">Submitted <?= htmlspecialchars(date('M j, Y', strtotime($review['created_at']))) ?></div>
+                            </span>
                         </div>
                         <span class="tag"><?= htmlspecialchars(reviewStatusLabel($review)) ?></span>
                     </div>
-                    <?= renderStars($review['rating']) ?>
+                    <div class="customer-review-rating"><?= renderStars($review['rating']) ?></div>
                     <?php if ($title !== ''): ?>
                         <h3 class="customer-review-title"><?= htmlspecialchars($title) ?></h3>
                     <?php endif; ?>

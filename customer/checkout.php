@@ -439,7 +439,7 @@ include __DIR__ . '/includes/header.php';
             <h1>Checkout</h1>
             <p>Confirm your delivery details, choose how to pay, and place your order.</p>
         </div>
-        <a href="cart.php" class="btn btn-secondary"><i class="fa-solid fa-arrow-left"></i> Back to cart</a>
+        <a href="cart.php" class="btn btn-secondary aqua-back-button"><i class="fa-solid fa-arrow-left"></i> Back to cart</a>
     </div>
 
     <?php if ($error): ?>
@@ -549,19 +549,19 @@ include __DIR__ . '/includes/header.php';
                         </div>
                         <div class="field">
                             <label for="card_number_input">Card number</label>
-                            <input type="text" name="card_number" id="card_number_input" data-required-when-shown maxlength="23" pattern="(?:[0-9] ?){12,18}[0-9]" data-msg-pattern="Please enter a valid card number (13 to 19 digits)." placeholder="4532 •••• •••• 8901" class="input<?= invalidClass($errors, 'card_number') ?>"<?= invalidAttr($errors, 'card_number') ?> style="letter-spacing:1px;" inputmode="numeric" autocomplete="cc-number">
+                            <input type="text" name="card_number" id="card_number_input" data-input-mask="card-number" data-required-when-shown maxlength="23" pattern="(?:[0-9] ?){12,18}[0-9]" data-msg-pattern="Please enter a valid card number (13 to 19 digits)." placeholder="1234 5678 9012 3456" class="input<?= invalidClass($errors, 'card_number') ?>"<?= invalidAttr($errors, 'card_number') ?> style="letter-spacing:1px;" inputmode="numeric" autocomplete="cc-number">
                             <?= fieldError($errors, 'card_number') ?>
                         </div>
                         <div class="field-row">
                             <div class="field" style="margin-bottom:0;">
                                 <label for="card_expiry_input">Expiry date</label>
-                                <input type="text" name="card_expiry" id="card_expiry_input" data-required-when-shown maxlength="5" pattern="(0[1-9]|1[0-2])/[0-9]{2}" data-msg-pattern="Please enter a valid expiry date in MM/YY format." placeholder="MM/YY" class="input<?= invalidClass($errors, 'card_expiry') ?>"<?= invalidAttr($errors, 'card_expiry') ?> inputmode="numeric" autocomplete="cc-exp">
+                                <input type="text" name="card_expiry" id="card_expiry_input" data-input-mask="card-expiry" data-required-when-shown maxlength="5" pattern="(0[1-9]|1[0-2])/[0-9]{2}" data-msg-pattern="Please enter a valid expiry date in MM/YY format." placeholder="MM/YY" class="input<?= invalidClass($errors, 'card_expiry') ?>"<?= invalidAttr($errors, 'card_expiry') ?> inputmode="numeric" autocomplete="cc-exp">
                                 <?= fieldError($errors, 'card_expiry') ?>
                             </div>
                             <div class="field" style="margin-bottom:0;">
                                 <label for="card_cvv_input">CVV / CVC</label>
                                 <div class="input-wrap">
-                                    <input type="password" id="card_cvv_input" name="card_cvv" data-required-when-shown inputmode="numeric" maxlength="4" pattern="[0-9]{3,4}" data-msg-pattern="Please enter the 3- or 4-digit security code (CVV)." placeholder="123" class="input<?= invalidClass($errors, 'card_cvv') ?>"<?= invalidAttr($errors, 'card_cvv') ?> autocomplete="cc-csc">
+                                    <input type="password" id="card_cvv_input" name="card_cvv" data-input-mask="digits" data-required-when-shown inputmode="numeric" maxlength="4" pattern="[0-9]{3,4}" data-msg-pattern="Please enter the 3- or 4-digit security code (CVV)." placeholder="123" class="input<?= invalidClass($errors, 'card_cvv') ?>"<?= invalidAttr($errors, 'card_cvv') ?> autocomplete="cc-csc">
                                     <button type="button" class="input-eye" title="Show password" aria-label="Show password" aria-controls="card_cvv_input" aria-pressed="false">
                                         <i class="fa-solid fa-eye" aria-hidden="true"></i>
                                     </button>
@@ -698,7 +698,7 @@ include __DIR__ . '/includes/header.php';
                     <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top: 1.25rem;">
                         <i class="fa-solid fa-bag-shopping"></i> Place order
                     </button>
-                    <a href="cart.php" class="btn btn-ghost btn-block" style="margin-top:.5rem;">
+                    <a href="cart.php" class="btn btn-ghost btn-block aqua-back-button" style="margin-top:.5rem;">
                         <i class="fa-solid fa-arrow-left"></i> Back to cart
                     </a>
                 </section>
@@ -811,27 +811,6 @@ function togglePaymentSections() {
 document.querySelectorAll('input[name="payment_method"]').forEach(radio => {
     radio.addEventListener('change', togglePaymentSections);
 });
-
-const cardNumInput = document.getElementById('card_number_input');
-if (cardNumInput) {
-    cardNumInput.addEventListener('input', function (e) {
-        let val = e.target.value.replace(/\D/g, '');
-        val = val.substring(0, 19);
-        e.target.value = val.replace(/(.{4})/g, '$1 ').trim();
-    });
-}
-
-const cardExpInput = document.getElementById('card_expiry_input');
-if (cardExpInput) {
-    cardExpInput.addEventListener('input', function (e) {
-        let val = e.target.value.replace(/\D/g, '');
-        if (val.length >= 2) {
-            e.target.value = val.substring(0, 2) + '/' + val.substring(2, 4);
-        } else {
-            e.target.value = val;
-        }
-    });
-}
 
 document.addEventListener('DOMContentLoaded', () => {
     togglePaymentSections();

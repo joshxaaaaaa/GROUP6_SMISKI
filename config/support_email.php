@@ -48,7 +48,7 @@ function sendContactReplyEmail(array $ticket, string $reply): string {
         $mail->addAddress($email, $name);
         $mail->isHTML(true);
         $mail->Subject = 'Re: ' . preg_replace('/[\r\n]+/', ' ', $subject);
-        $mail->addEmbeddedImage(__DIR__ . '/../assets/ecommerce-logo.jpg', 'project-smiski-logo', 'ecommerce-logo.jpg', 'base64', 'image/jpeg');
+        $mail->addEmbeddedImage(__DIR__ . '/../assets/ecommerce-logo.png', 'project-smiski-logo', 'ecommerce-logo.png', 'base64', 'image/png');
 
         $mail->Body = "
             <div style='margin:0;padding:32px 16px;background:#ffffff;font-family:Inter,Arial,sans-serif;color:#333333;'>

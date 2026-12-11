@@ -9,6 +9,16 @@ if (in_array($pageShell ?? '', ['standalone', 'policy'], true)) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></title>
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('smiski-theme') === 'glow') {
+                    document.documentElement.setAttribute('data-theme', 'glow');
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <script src="../assets/js/aqua-motion.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/aqua-motion.js') ?>" defer></script>
 <?php
     return;
 }
@@ -58,6 +68,8 @@ $current_page = basename($_SERVER['PHP_SELF']);
     <?php if ($smisWidgetEnabled): ?>
     <link rel="stylesheet" href="../assets/css/smis-chat.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/smis-chat.css') ?>">
     <?php endif; ?>
+    <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/aqua-motion.css') ?>">
+    <script src="../assets/js/aqua-motion.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/aqua-motion.js') ?>" defer></script>
 </head>
 <body<?= $current_page === 'product.php' ? ' class="product-detail-page"' : '' ?>>
 
@@ -193,7 +205,7 @@ if ($isSignedIn && !$isAdminView) {
 <aside class="nav-drawer" id="navDrawer" role="dialog" aria-modal="true" aria-label="Menu">
     <div class="drawer-head">
         <span class="brand"><img src="../assets/ecommerce-logo.png" alt=""> <span class="brand-word">Menu</span></span>
-        <button type="button" class="nav-burger" id="navClose" aria-label="Close menu" style="display:inline-flex;"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        <button type="button" class="nav-burger aqua-close-orb" id="navClose" aria-label="Close menu" style="display:inline-flex;"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <nav class="drawer-links" aria-label="Menu links">
         <a href="home.php" <?= $navAttrs('nav-link', ['home.php']) ?>>Home</a>
@@ -257,7 +269,7 @@ if ($globalFlashSuccess !== '' || $globalFlashError !== ''):
 <?php else: ?>
 <div class="modal-overlay" id="savePromptModal" role="dialog" aria-modal="true" aria-labelledby="savePromptTitle" aria-describedby="savePromptText" onclick="if (event.target === this) closeSavePrompt()">
     <div class="modal-card save-prompt">
-        <button type="button" class="save-prompt-close" onclick="closeSavePrompt()" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        <button type="button" class="save-prompt-close aqua-close-orb" onclick="closeSavePrompt()" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         <div class="es-icon save-prompt-icon"><i class="fa-solid fa-heart" aria-hidden="true"></i></div>
         <h3 id="savePromptTitle">Log in to save products</h3>
         <p id="savePromptText">Log in to save <strong id="savePromptProduct">this product</strong> to your list. We'll add it for you as soon as you're signed in.</p>
@@ -306,12 +318,15 @@ function addToCart(productId, productName, button) {
         showToast(productName, 'This operation cannot be completed. Please check your input.');
         return;
     }
+    const cartPageAdd = button && button.dataset.cartPageAdd === 'true';
     if (button) {
         if (button.disabled || button.getAttribute('aria-busy') === 'true') return;
+        const icon = button.querySelector('i');
+        if (icon && !button.dataset.defaultIconClass) button.dataset.defaultIconClass = icon.className;
         button.disabled = true;
         button.setAttribute('aria-busy', 'true');
     }
-    fetch('cart.php?action=add&id=' + id + '&ajax=1&csrf_token=' + encodeURIComponent(window.CSRF_TOKEN), {
+    fetch('cart.php?action=add&id=' + id + '&ajax=1' + (cartPageAdd ? '&cart_page=1' : '') + '&csrf_token=' + encodeURIComponent(window.CSRF_TOKEN), {
         headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
         credentials: 'same-origin'
     })
@@ -331,12 +346,15 @@ function addToCart(productId, productName, button) {
                     clearTimeout(button.cartStateTimer);
                     button.cartStateTimer = setTimeout(() => {
                         button.classList.remove('is-success');
-                        if (icon) icon.className = 'fa-solid fa-cart-plus';
+                        if (icon) icon.className = button.dataset.defaultIconClass || 'fa-solid fa-cart-plus';
                         button.removeAttribute('aria-busy');
                         button.disabled = false;
                     }, 1000);
                 }
                 showToast(productName);
+                if (cartPageAdd) {
+                    window.setTimeout(() => window.location.reload(), 800);
+                }
             } else {
                 resetCartButton(button);
                 showToast(productName, data.message || 'Unable to add this item to your cart.');
@@ -353,7 +371,7 @@ function resetCartButton(button) {
     if (!button) return;
     button.classList.remove('is-success');
     const icon = button.querySelector('i');
-    if (icon) icon.className = 'fa-solid fa-cart-plus';
+    if (icon) icon.className = button.dataset.defaultIconClass || 'fa-solid fa-cart-plus';
     button.removeAttribute('aria-busy');
     button.disabled = false;
 }

@@ -12,7 +12,10 @@ $seriesName = $isSavedCard
     : ($isBundle
         ? preg_replace('/\s+Bundle Series$/i', '', (string)$product['name'])
         : (string)($product['category_name'] ?? 'General'));
-$cardTitle = smisProductCardTitle($product, $seriesName, $isBundle);
+$cardTitle = trim((string)($productCardOptions['display_title'] ?? ''));
+if ($cardTitle === '') {
+    $cardTitle = smisProductCardTitle($product, $seriesName, $isBundle);
+}
 $bundleEachPrice = (float)$product['price'] / 6;
 $bundleSavings = $isBundle ? (float)($product['singles_total'] ?? 0) - (float)$product['price'] : 0;
 $availabilityTag = $isSavedCard
@@ -32,7 +35,7 @@ $savedTimestamp = !empty($productCardOptions['saved_at']) ? (int)strtotime($prod
 <?php endif; ?>
     <div class="pedestal">
         <?php if (!empty($product['image'])): ?>
-            <img src="../<?= htmlspecialchars($product['image']) ?>" alt="" class="product-img" loading="lazy">
+            <img src="../<?= htmlspecialchars($product['image']) ?>" alt="<?= htmlspecialchars($cardTitle, ENT_QUOTES, 'UTF-8') ?>" class="product-img" loading="lazy">
         <?php else: ?>
             <i class="fa-solid fa-box-open ph-icon" aria-hidden="true"></i>
         <?php endif; ?>
@@ -45,7 +48,7 @@ $savedTimestamp = !empty($productCardOptions['saved_at']) ? (int)strtotime($prod
             <span class="pc-eyebrow"><?= htmlspecialchars($seriesName) ?><?= $isBundle ? ' · 6 figures' : '' ?></span>
             <h4>
                 <?php if ($productCardActive): ?>
-                    <a href="product.php?id=<?= (int)$product['id'] ?>" aria-label="<?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($cardTitle) ?></a>
+                    <a href="product.php?id=<?= (int)$product['id'] ?>" aria-label="<?= htmlspecialchars($cardTitle, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($cardTitle) ?></a>
                 <?php else: ?>
                     <?= htmlspecialchars($cardTitle) ?>
                 <?php endif; ?>
@@ -70,7 +73,7 @@ $savedTimestamp = !empty($productCardOptions['saved_at']) ? (int)strtotime($prod
                         <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
                     </button>
                 <?php elseif (!$isSavedCard): ?>
-                    <button type="button" class="cart-icon-btn" aria-label="Add <?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?> to cart" <?= !$canPurchase ? 'disabled aria-disabled="true"' : '' ?> onclick='addToCart(<?= (int)$product['id'] ?>, <?= htmlspecialchars(json_encode($product['name']), ENT_QUOTES, 'UTF-8') ?>, this)'>
+                    <button type="button" class="cart-icon-btn" aria-label="Add <?= htmlspecialchars($cardTitle, ENT_QUOTES, 'UTF-8') ?> to cart" <?= !$canPurchase ? 'disabled aria-disabled="true"' : '' ?> onclick='addToCart(<?= (int)$product['id'] ?>, <?= htmlspecialchars(json_encode($product['name']), ENT_QUOTES, 'UTF-8') ?>, this)'>
                         <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
                     </button>
                 <?php elseif ($canPurchase): ?>

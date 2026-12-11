@@ -10,6 +10,17 @@ if (($pageShell ?? '') === 'standalone') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></title>
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('smiski-theme') === 'glow') {
+                    document.documentElement.setAttribute('data-theme', 'glow');
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/aqua-motion.css') ?>">
+    <script src="../assets/js/aqua-motion.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/aqua-motion.js') ?>" defer></script>
 <?php
     return;
 }
@@ -29,6 +40,17 @@ requireAdminAccess();
     <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/aqua-pages.css') ?>">
     <link rel="stylesheet" href="../assets/css/admin-aqua.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/admin-aqua.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
+    <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../../assets/css/aqua-motion.css') ?>">
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('smiski-theme') === 'glow') {
+                    document.documentElement.setAttribute('data-theme', 'glow');
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <script src="../assets/js/aqua-motion.js?v=<?= (int)@filemtime(__DIR__ . '/../../assets/js/aqua-motion.js') ?>" defer></script>
     <script src="../assets/js/form-validation.js" defer></script>
 </head>
 <body>

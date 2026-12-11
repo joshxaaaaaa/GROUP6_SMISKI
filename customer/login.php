@@ -7,8 +7,6 @@ require_once __DIR__ . '/../config/policy_consent.php';
 
 $error = getFlash('error');
 $success = getFlash('success');
-$signupWelcomeName = trim((string)($_SESSION['signup_welcome_name'] ?? ''));
-unset($_SESSION['signup_welcome_name']);
 $prompt = $_SESSION['login_prompt'] ?? '';
 unset($_SESSION['login_prompt']);
 $errors = [];
@@ -168,94 +166,23 @@ include __DIR__ . '/includes/header.php';
     <script>
         (function () { try { if (localStorage.getItem('smiski-theme') === 'glow') { document.documentElement.setAttribute('data-theme', 'glow'); } } catch (e) {} })();
     </script>
-    <script>
-        (function () {
-            var root = document.documentElement;
-            try {
-                if (sessionStorage.getItem('project-smiski-login-intro') === 'played') return;
-                sessionStorage.setItem('project-smiski-login-intro', 'played');
-                var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                root.classList.add(reducedMotion ? 'login-intro-reduced' : 'login-intro-pending');
-            } catch (error) {
-                console.warn('Unable to access session storage for the login intro.', error);
-            }
-        })();
-    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="../assets/css/smiski.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/smiski.css') ?>">
     <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-pages.css') ?>">
-    <link rel="stylesheet" href="../assets/css/login-intro.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/login-intro.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
-    <script src="../assets/js/login-intro.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/login-intro.js') ?>" defer></script>
+    <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-motion.css') ?>">
+    <link rel="stylesheet" href="../assets/css/auth-background.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/auth-background.css') ?>">
 </head>
 <body>
-<div class="login-intro" id="loginIntro" aria-label="Project Smiski intro">
-    <button type="button" class="login-intro-skip" aria-label="Skip intro">Skip</button>
-    <div class="login-intro-bubbles" aria-hidden="true">
-        <span class="login-intro-bubble" style="--bubble-size: 16px; --bubble-left: 8%; --bubble-delay: 0s; --bubble-duration: 3.2s; --bubble-drift: 18px;"></span>
-        <span class="login-intro-bubble" style="--bubble-size: 24px; --bubble-left: 17%; --bubble-delay: .12s; --bubble-duration: 3.5s; --bubble-drift: -22px;"></span>
-        <span class="login-intro-bubble" style="--bubble-size: 32px; --bubble-left: 27%; --bubble-delay: .24s; --bubble-duration: 3.7s; --bubble-drift: 28px;"></span>
-        <span class="login-intro-bubble" style="--bubble-size: 42px; --bubble-left: 37%; --bubble-delay: .36s; --bubble-duration: 3.8s; --bubble-drift: -18px;"></span>
-        <span class="login-intro-bubble" style="--bubble-size: 60px; --bubble-left: 47%; --bubble-delay: .48s; --bubble-duration: 4s; --bubble-drift: 22px;"></span>
-        <span class="login-intro-bubble" style="--bubble-size: 20px; --bubble-left: 58%; --bubble-delay: .6s; --bubble-duration: 3.4s; --bubble-drift: -26px;"></span>
-        <span class="login-intro-bubble" style="--bubble-size: 28px; --bubble-left: 68%; --bubble-delay: .72s; --bubble-duration: 3.6s; --bubble-drift: 18px;"></span>
-        <span class="login-intro-bubble" style="--bubble-size: 36px; --bubble-left: 78%; --bubble-delay: .84s; --bubble-duration: 3.7s; --bubble-drift: -24px;"></span>
-        <span class="login-intro-bubble" style="--bubble-size: 48px; --bubble-left: 88%; --bubble-delay: .96s; --bubble-duration: 3.7s; --bubble-drift: 20px;"></span>
-        <span class="login-intro-bubble" style="--bubble-size: 56px; --bubble-left: 96%; --bubble-delay: 1.04s; --bubble-duration: 3.6s; --bubble-drift: -20px;"></span>
-    </div>
-    <div class="login-intro-rings" aria-hidden="true">
-        <span class="login-intro-ring" style="--ring-delay: 0s;"></span>
-        <span class="login-intro-ring" style="--ring-delay: .6s;"></span>
-        <span class="login-intro-ring" style="--ring-delay: 1.2s;"></span>
-    </div>
-    <div class="login-intro-stage">
-        <div class="login-intro-character">
-            <span class="login-intro-glow" aria-hidden="true"></span>
-            <img src="../assets/ecommerce-logo.png" alt="" width="210" height="210">
-        </div>
-        <div class="login-intro-lockup">
-            <h1 class="login-intro-title" aria-label="Project Smiski">
-                <span aria-hidden="true" style="--letter-delay: 1.3s;">P</span>
-                <span aria-hidden="true" style="--letter-delay: 1.36s;">r</span>
-                <span aria-hidden="true" style="--letter-delay: 1.42s;">o</span>
-                <span aria-hidden="true" style="--letter-delay: 1.48s;">j</span>
-                <span aria-hidden="true" style="--letter-delay: 1.54s;">e</span>
-                <span aria-hidden="true" style="--letter-delay: 1.6s;">c</span>
-                <span aria-hidden="true" style="--letter-delay: 1.66s;">t</span>
-                <span class="login-intro-space" aria-hidden="true" style="--letter-delay: 1.72s;"></span>
-                <span aria-hidden="true" style="--letter-delay: 1.78s;">S</span>
-                <span aria-hidden="true" style="--letter-delay: 1.84s;">m</span>
-                <span aria-hidden="true" style="--letter-delay: 1.9s;">i</span>
-                <span aria-hidden="true" style="--letter-delay: 1.96s;">s</span>
-                <span aria-hidden="true" style="--letter-delay: 2.02s;">k</span>
-                <span aria-hidden="true" style="--letter-delay: 2.08s;">i</span>
-            </h1>
-            <div class="login-intro-bar" aria-hidden="true"></div>
-            <span class="login-intro-shine" aria-hidden="true"></span>
-        </div>
-    </div>
-</div>
-<button type="button" class="theme-toggle auth-theme" data-theme-toggle aria-pressed="false" aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
-    <i class="theme-toggle-icon fa-solid fa-sun" aria-hidden="true"></i>
-</button>
-
 <main class="auth-page login-page">
+    <?php require __DIR__ . '/includes/auth-background.php'; ?>
+    <button type="button" class="theme-toggle auth-theme" data-theme-toggle aria-pressed="false" aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
+        <i class="theme-toggle-icon fa-solid fa-sun" aria-hidden="true"></i>
+    </button>
     <div class="auth-card">
-        <?php if ($signupWelcomeName !== ''): ?>
-            <section class="signup-welcome" role="status" aria-labelledby="signupWelcomeHeading">
-                <div class="signup-happy-figure" aria-hidden="true">
-                    <span class="signup-happy-figure-head"><i class="fa-solid fa-face-smile-beam"></i></span>
-                    <span class="signup-happy-figure-body"></span>
-                </div>
-                <h1 id="signupWelcomeHeading">Welcome, <?= htmlspecialchars($signupWelcomeName, ENT_QUOTES, 'UTF-8') ?>!</h1>
-                <p>Your account is ready. Start exploring the collection.</p>
-                <a href="index.php" class="btn btn-primary btn-lg btn-block">Start shopping</a>
-                <a href="login.php" class="signup-welcome-login">Log in to your account</a>
-            </section>
-        <?php else: ?>
             <div class="auth-head auth-head--login">
                 <a class="auth-logo-tile" href="index.php" title="Back to the store">
                     <img src="../assets/ecommerce-logo.png" alt="Project Smiski logo">
@@ -271,7 +198,7 @@ include __DIR__ . '/includes/header.php';
                 </div>
             <?php endif; ?>
 
-            <?php if ($success && $signupWelcomeName === ''): ?>
+            <?php if ($success): ?>
                 <div class="alert alert-success" role="status">
                     <i class="fa-solid fa-circle-check"></i> <span><?= htmlspecialchars($success, ENT_QUOTES, 'UTF-8') ?></span>
                 </div>
@@ -319,9 +246,9 @@ include __DIR__ . '/includes/header.php';
             </form>
 
             <div class="auth-links login-signup-link">
-                <span>New here? <a href="register.php">Create an account</a></span>
+                <span>New here?</span>
+                <a href="register.php">Create a new account</a>
             </div>
-        <?php endif; ?>
     </div>
 </main>
 

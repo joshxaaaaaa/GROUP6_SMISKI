@@ -254,6 +254,7 @@ include __DIR__ . '/includes/header.php';
     <link rel="stylesheet" href="../assets/css/smiski.css">
     <link rel="stylesheet" href="../assets/css/aqua-pages.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-pages.css') ?>">
     <link rel="stylesheet" href="../assets/css/form-feedback.css">
+    <link rel="stylesheet" href="../assets/css/aqua-motion.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/aqua-motion.css') ?>">
 </head>
 <body>
 <main class="auth-page">
@@ -290,6 +291,7 @@ include __DIR__ . '/includes/header.php';
                     type="text"
                     id="otp"
                     name="otp"
+                    data-input-mask="digits"
                     class="input<?= invalidClass($errors, 'otp') ?>"
                     <?= invalidAttr($errors, 'otp') ?>
                     required
@@ -320,10 +322,10 @@ include __DIR__ . '/includes/header.php';
         </form>
 
         <div class="auth-links" style="justify-content:center;">
-            <a href="forgot_password.php"><i class="fa-solid fa-arrow-left"></i> Back to Forgot Password</a>
+            <a href="forgot_password.php" class="aqua-back-button"><i class="fa-solid fa-arrow-left"></i> Back to Forgot Password</a>
         </div>
     </div>
 </main>
-<script src="../assets/js/form-validation.js"></script>
+<script src="../assets/js/form-validation.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/js/form-validation.js') ?>"></script>
 <script src="../assets/js/otp-workflow.js"></script>
 <?php include __DIR__ . '/includes/footer.php'; ?>

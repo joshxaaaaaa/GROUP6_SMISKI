@@ -426,9 +426,9 @@ include __DIR__ . '/includes/filter-bar.php';
                                         <input type="hidden" name="id" value="<?= (int)$d['id'] ?>">
                                         <input type="hidden" name="return_to" value="<?= htmlspecialchars($returnQuery) ?>">
                                         <?php if ((int)$d['is_active'] === 1): ?>
-                                            <button type="submit" class="btn btn-secondary btn-sm" title="Deactivate discount"><i class="fa-solid fa-toggle-off"></i> Deactivate</button>
+                                            <button type="submit" class="btn btn-secondary btn-sm" title="Deactivate discount"><i class="fa-solid fa-eye-slash"></i> Deactivate</button>
                                         <?php else: ?>
-                                            <button type="submit" class="btn btn-primary btn-sm" title="Activate discount"><i class="fa-solid fa-toggle-on"></i> Activate</button>
+                                            <button type="submit" class="btn btn-primary btn-sm" title="Activate discount"><i class="fa-solid fa-circle-check"></i> Activate</button>
                                         <?php endif; ?>
                                     </form>
                                     <form method="POST" data-confirm="Delete this discount permanently? Discounts that were already used in orders cannot be deleted.">
